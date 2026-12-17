@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -56,6 +56,13 @@ export function GarageOverlay({
   const [tab, setTab] = useState<GarageTab>('cars');
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const feedbackTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current !== null) window.clearTimeout(feedbackTimerRef.current);
+    };
+  }, []);
 
   const spec = VEHICLE_MAP[previewVehicleId];
   const isOwned = save.ownedVehicles.includes(previewVehicleId);
@@ -65,8 +72,14 @@ export function GarageOverlay({
   const stats = getEffectiveVehicleStats(spec, upgrades);
 
   const showNote = (msg: string) => {
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
     setFeedback(msg);
-    window.setTimeout(() => setFeedback(null), 2200);
+    feedbackTimerRef.current = window.setTimeout(() => {
+      setFeedback(null);
+      feedbackTimerRef.current = null;
+    }, 2200);
   };
 
   const handlePrimaryCarAction = () => {
@@ -244,6 +257,21 @@ export function GarageOverlay({
               </div>
             </div>
 
+            {/* Compact Stats Row for Mobile & Tablet (< lg) */}
+            <div className="lg:hidden grid grid-cols-5 gap-1.5 pb-2.5 mb-2.5 border-b border-slate-800/80">
+              {statRows.map((s) => (
+                <div key={s.label} className="bg-[#0e1526] px-2 py-1">
+                  <div className="flex justify-between text-[9px] uppercase text-slate-400">
+                    <span>{s.shortLabel}</span>
+                    <span className="font-mono-num text-white font-bold">{s.val.replace(' KM/H', '')}</span>
+                  </div>
+                  <div className="mt-1 h-1 bg-slate-800 overflow-hidden">
+                    <div className="h-full" style={{ width: `${s.pct}%`, backgroundColor: s.color }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+
             {/* Tab 1: 8 Vehicles Carousel */}
             {tab === 'cars' && (
               <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2 max-h-[168px] overflow-y-auto sr-scroll pr-1">
@@ -256,7 +284,7 @@ export function GarageOverlay({
                       key={v.id}
                       type="button"
                       onClick={() => onPreviewVehicle(v.id)}
-                      className={`text-left p-2.5 border transition-colors cursor-pointer ${
+                      className={`text-left p-2.5 border cursor-pointer ${
                         active
                           ? 'bg-[#13203d] border-[#00d4ff]'
                           : 'bg-[#0e1526] border-slate-800 hover:border-slate-600'

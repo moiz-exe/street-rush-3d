@@ -249,6 +249,8 @@ export class StreetRushEngine {
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
+    this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored);
     this.container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -267,8 +269,8 @@ export class StreetRushEngine {
     this.hemiLight = new THREE.HemisphereLight(0x8bb8ff, 0x1c2436, 1.15);
     this.scene.add(this.hemiLight);
 
-    this.keyLight = new THREE.DirectionalLight(0xffd9a8, 2.2);
-    this.keyLight.position.set(16, 26, 18);
+    this.keyLight = new THREE.DirectionalLight(0xffd9a8, 2.05);
+    this.keyLight.position.set(18, 28, -16);
     this.keyLight.castShadow = !this.isSoftwareGl && this.currentQuality !== 'low';
     this.keyLight.shadow.mapSize.set(1024, 1024);
     this.keyLight.shadow.camera.near = 2;
@@ -568,10 +570,9 @@ export class StreetRushEngine {
       this.playerCar.group.visible = true;
     }
 
-    // Snap camera immediately behind car on race start
+    // Snap camera immediately to configured camera mode on race start
     this.camera.clearViewOffset();
-    this.camera.position.set(0, 3.2, 7.6);
-    this.camera.lookAt(0, 1.1, -18);
+    this.snapCameraToMode();
 
     this.phase = 'playing';
     this.sound.unlock();
@@ -598,13 +599,49 @@ export class StreetRushEngine {
     const order: CameraMode[] = ['chase', 'hood', 'far'];
     const idx = order.indexOf(this.currentCameraMode);
     this.currentCameraMode = order[(idx + 1) % order.length];
+    if (this.phase === 'playing' || this.phase === 'paused') {
+      this.snapCameraToMode();
+    }
     this.emitHud();
     return this.currentCameraMode;
   }
 
   public setCameraMode(mode: CameraMode): void {
     this.currentCameraMode = mode;
+    if (this.phase === 'playing' || this.phase === 'paused') {
+      this.snapCameraToMode();
+    }
     this.emitHud();
+  }
+
+  private getHoodCameraOffsets(): { y: number; z: number; lookY: number } {
+    const b = VEHICLE_MAP[this.currentVehicleId].body;
+    const windshieldZ = b.cabinOffsetZ - b.cabinLength * 0.5;
+    const y = b.groundClearance + b.bodyHeight + 0.34;
+    const z = Math.max(-b.length * 0.42, Math.min(-0.92, windshieldZ - 0.18));
+    return { y, z, lookY: y - 0.18 };
+  }
+
+  private snapCameraToMode(): void {
+    if (!this.camera) return;
+    const speedRatio = Math.min(1.2, (this.speedMs * 3.6) / 260);
+    if (this.currentCameraMode === 'hood') {
+      const hood = this.getHoodCameraOffsets();
+      this.camera.position.set(this.lateralX, hood.y, hood.z);
+      this.camera.fov = 66 + speedRatio * 8;
+      this.camera.updateProjectionMatrix();
+      this.camera.lookAt(this.lateralX * 0.65, hood.lookY, -42);
+    } else if (this.currentCameraMode === 'far') {
+      this.camera.position.set(this.lateralX * 0.72, 4.5, 10.6 + speedRatio * 1.1);
+      this.camera.fov = 54 + speedRatio * 8;
+      this.camera.updateProjectionMatrix();
+      this.camera.lookAt(this.lateralX * 0.65, 1.0, -26);
+    } else {
+      this.camera.position.set(this.lateralX * 0.82, 3.15, 7.4 + speedRatio * 0.9);
+      this.camera.fov = 58 + speedRatio * 10;
+      this.camera.updateProjectionMatrix();
+      this.camera.lookAt(this.lateralX * 0.65, 1.1, -22);
+    }
   }
 
   public setControl(key: keyof Omit<ControlInputState, 'tiltSteer'>, active: boolean): void {
@@ -656,6 +693,19 @@ export class StreetRushEngine {
 
   private onPointerUp = (): void => {
     this.garageDragging = false;
+  };
+
+  private onContextLost = (e: Event): void => {
+    e.preventDefault();
+    cancelAnimationFrame(this.frameId);
+    window.clearTimeout(this.frameId);
+  };
+
+  private onContextRestored = (): void => {
+    if (!this.disposed) {
+      this.lastTimestamp = performance.now();
+      this.tick();
+    }
   };
 
   private handleResize = (): void => {
@@ -721,8 +771,8 @@ export class StreetRushEngine {
     if (!this.garageDragging) {
       this.garageOrbitAngle += dt * (this.showroomView === 'garage' ? 0.36 : 0.24);
     }
-    const radius = this.showroomView === 'garage' ? 6.2 : 6.4;
-    const camY = this.showroomView === 'garage' ? 2.05 : 2.15;
+    const radius = this.showroomView === 'garage' ? 6.7 : 7.15;
+    const camY = this.showroomView === 'garage' ? 2.15 : 2.25;
 
     const desiredX = Math.sin(this.garageOrbitAngle) * radius;
     const desiredZ = Math.cos(this.garageOrbitAngle) * radius;
@@ -730,9 +780,14 @@ export class StreetRushEngine {
     this.camera.position.x += (desiredX - this.camera.position.x) * alpha;
     this.camera.position.y += (camY - this.camera.position.y) * alpha;
     this.camera.position.z += (desiredZ - this.camera.position.z) * alpha;
-    this.camera.fov += (46 - this.camera.fov) * alpha;
-    this.updateCameraViewOffset();
-    this.camera.lookAt(0, 0.8, 0);
+    if (Math.abs(46 - this.camera.fov) > 0.02) {
+      this.camera.fov += (46 - this.camera.fov) * alpha;
+      this.camera.updateProjectionMatrix();
+    } else if (this.camera.fov !== 46) {
+      this.camera.fov = 46;
+      this.camera.updateProjectionMatrix();
+    }
+    this.camera.lookAt(0, 0.78, 0);
 
     // Subtle idle breathing on car
     if (this.playerCar) {
@@ -940,13 +995,15 @@ export class StreetRushEngine {
     if (this.spawnTimer <= 0 && activeEntities.length < diff.maxTrafficCount) {
       this.spawnTimer = diff.spawnIntervalSec * (0.75 + Math.random() * 0.5);
       const spawnZ = -195 - Math.random() * 35;
-      const slots = activeEntities.map((e) => ({
-        lane: e.targetLane,
-        z: e.z,
-        speedMs: e.speedMs,
-      }));
+      const slots: { lane: number; z: number; speedMs: number }[] = [];
+      for (const e of activeEntities) {
+        slots.push({ lane: e.targetLane, z: e.z, speedMs: e.speedMs });
+        if (e.lane !== e.targetLane) {
+          slots.push({ lane: e.lane, z: e.z, speedMs: e.speedMs });
+        }
+      }
       const preferred = Math.floor(Math.random() * LANE_CENTERS.length);
-      const lane = pickSafeTrafficLane(spawnZ, slots, 30, preferred);
+      const lane = pickSafeTrafficLane(spawnZ, slots, 32, preferred);
       if (lane !== null) {
         const free = this.trafficPool.find((t) => !t.active);
         if (free) {
@@ -987,15 +1044,25 @@ export class StreetRushEngine {
       const relSpeed = this.speedMs - t.speedMs;
       t.z += relSpeed * dt;
 
-      // Prevent traffic from overlapping slower traffic in the same lane
+      // Prevent traffic from overlapping slower traffic in the same lane (bumper-to-bumper safe spacing)
       for (const other of this.trafficPool) {
         if (!other.active || other === t) continue;
-        if (other.targetLane === t.targetLane && other.z < t.z && t.z - other.z < 16) {
-          t.speedMs = Math.min(t.speedMs, other.speedMs);
+        if (
+          (other.targetLane === t.targetLane || other.lane === t.targetLane) &&
+          other.z < t.z
+        ) {
+          const minGap = t.mesh.halfLength + other.mesh.halfLength + 6.5;
+          const actualGap = t.z - other.z;
+          if (actualGap < minGap) {
+            t.speedMs = Math.min(t.speedMs, other.speedMs * 0.94);
+            t.z = other.z + minGap;
+          } else if (actualGap < minGap + 8) {
+            t.speedMs = Math.min(t.speedMs, other.speedMs);
+          }
         }
       }
 
-      // Smart lane-change behavior when safely ahead of player
+      // Smart lane-change behavior when safely ahead of player and without creating a 4-lane wall
       t.laneChangeCooldown -= dt;
       if (
         t.laneChangeCooldown <= 0 &&
@@ -1006,14 +1073,19 @@ export class StreetRushEngine {
         const dir = Math.random() < 0.5 ? -1 : 1;
         const candidate = t.lane + dir;
         if (candidate >= 0 && candidate < LANE_CENTERS.length) {
-          const blocked = this.trafficPool.some(
-            (other) =>
-              other.active &&
-              other !== t &&
-              (other.lane === candidate || other.targetLane === candidate) &&
-              Math.abs(other.z - t.z) < 22,
-          );
-          if (!blocked) {
+          const lanesOccupiedInBand = new Set<number>([candidate]);
+          let blocked = false;
+          for (const other of this.trafficPool) {
+            if (!other.active || other === t) continue;
+            if (Math.abs(other.z - t.z) < 24) {
+              lanesOccupiedInBand.add(other.lane);
+              lanesOccupiedInBand.add(other.targetLane);
+              if (other.lane === candidate || other.targetLane === candidate) {
+                blocked = true;
+              }
+            }
+          }
+          if (!blocked && lanesOccupiedInBand.size < LANE_CENTERS.length) {
             t.targetLane = candidate;
             t.laneChangeCooldown = 4.5;
           }
@@ -1102,15 +1174,31 @@ export class StreetRushEngine {
   private updateCoins(dt: number, playerHalfW: number, playerHalfL: number): void {
     this.coinSpawnTimer -= dt;
     if (this.coinSpawnTimer <= 0) {
-      this.coinSpawnTimer = 1.05 + Math.random() * 0.8;
-      const lane = Math.floor(Math.random() * LANE_CENTERS.length);
+      this.coinSpawnTimer = 0.85 + Math.random() * 0.55;
       const startZ = -165;
+      // Pick a lane clear of traffic near the coin ribbon so coins don't spawn inside trucks/buses
+      const preferred = Math.floor(Math.random() * LANE_CENTERS.length);
+      let chosenLane = preferred;
+      for (let offset = 0; offset < LANE_CENTERS.length; offset++) {
+        const candidate = (preferred + offset) % LANE_CENTERS.length;
+        const busy = this.trafficPool.some(
+          (t) =>
+            t.active &&
+            (t.lane === candidate || t.targetLane === candidate) &&
+            t.z < -138 &&
+            t.z > -205,
+        );
+        if (!busy) {
+          chosenLane = candidate;
+          break;
+        }
+      }
       // Spawn a neat ribbon of 3 coins in that lane
       let spawned = 0;
       for (const c of this.coinPool) {
         if (!c.active) {
           c.active = true;
-          c.x = LANE_CENTERS[lane];
+          c.x = LANE_CENTERS[chosenLane];
           c.z = startZ - spawned * 7.5;
           c.mesh.visible = true;
           spawned += 1;
@@ -1160,11 +1248,12 @@ export class StreetRushEngine {
     let targetFov = 58 + speedRatio * 10 + (this.nitroActive ? 11 : 0);
 
     if (this.currentCameraMode === 'hood') {
+      const hood = this.getHoodCameraOffsets();
       desiredX = this.lateralX;
-      desiredY = 1.38;
-      desiredZ = -0.55;
+      desiredY = hood.y;
+      desiredZ = hood.z;
       lookZ = -42;
-      lookY = 1.12;
+      lookY = hood.lookY;
       targetFov = 66 + speedRatio * 8 + (this.nitroActive ? 10 : 0);
     } else if (this.currentCameraMode === 'far') {
       desiredX = this.lateralX * 0.72;
@@ -1320,10 +1409,41 @@ export class StreetRushEngine {
     window.removeEventListener('pointerup', this.onPointerUp);
     if (this.renderer?.domElement) {
       this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
+      this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
+      this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);
     }
     this.sound.dispose();
     this.world?.dispose();
     this.playerCar?.dispose();
+
+    const geos = new Set<THREE.BufferGeometry>();
+    const mats = new Set<THREE.Material>();
+    for (const t of this.trafficPool) {
+      t.mesh.group.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const m = obj as THREE.Mesh;
+          geos.add(m.geometry);
+          if (Array.isArray(m.material)) m.material.forEach((mat) => mats.add(mat));
+          else mats.add(m.material);
+        }
+      });
+    }
+    for (const c of this.coinPool) {
+      geos.add(c.mesh.geometry);
+      if (Array.isArray(c.mesh.material)) c.mesh.material.forEach((mat) => mats.add(mat));
+      else mats.add(c.mesh.material);
+    }
+    if (this.particleMesh) {
+      geos.add(this.particleMesh.geometry);
+      if (Array.isArray(this.particleMesh.material)) {
+        this.particleMesh.material.forEach((mat) => mats.add(mat));
+      } else {
+        mats.add(this.particleMesh.material);
+      }
+    }
+    geos.forEach((g) => g.dispose());
+    mats.forEach((m) => m.dispose());
+
     this.envMapTex?.dispose();
     this.renderer?.dispose();
   }

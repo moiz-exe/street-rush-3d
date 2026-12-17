@@ -24,6 +24,9 @@ export class WorldManager {
   private readonly chunkCount: number;
   private readonly roadLength = 340;
   private maxAnisotropy: number;
+  private roadIsStraight = true;
+  private sharedGeos: THREE.BufferGeometry[] = [];
+  private sharedMats: THREE.Material[] = [];
 
   constructor(env: EnvironmentSpec, quality: GraphicsQuality, maxAnisotropy: number) {
     this.env = env;
@@ -72,7 +75,7 @@ export class WorldManager {
     this.groundMesh.position.set(0, -0.08, -140);
     this.root.add(this.groundMesh);
 
-    // Coastal Highway Ocean on right side
+    // Coastal Highway Ocean on right side (shoreline starts safely outside roadside palms even on curves)
     if (this.env.id === 'coastal_highway') {
       const oceanGeo = new THREE.PlaneGeometry(240, 460, 1, 1);
       oceanGeo.rotateX(-Math.PI / 2);
@@ -82,7 +85,7 @@ export class WorldManager {
         metalness: 0.55,
       });
       this.oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
-      this.oceanMesh.position.set(138, -0.02, -140);
+      this.oceanMesh.position.set(155, -0.02, -140);
       this.root.add(this.oceanMesh);
     }
 
@@ -101,9 +104,21 @@ export class WorldManager {
     );
     this.root.add(this.sunDisc);
 
-    // 4. Pooled roadside scenery chunks that recycle ahead of the player
+    // 4. Pooled roadside scenery chunks that recycle ahead of the player (sharing geometries & materials)
+    const railGeo = new THREE.BoxGeometry(0.18, 0.62, this.chunkSpacing);
+    const railMat = new THREE.MeshStandardMaterial({
+      color: this.env.isNight ? 0x334155 : 0x94a3b8,
+      roughness: 0.45,
+      metalness: 0.65,
+    });
+    this.sharedGeos.push(railGeo);
+    this.sharedMats.push(railMat);
+
+    // Prebuild environment-specific shared materials/geometries
+    const envShared = this.createEnvSharedAssets();
+
     for (let i = 0; i < this.chunkCount; i++) {
-      const chunkGroup = this.createSceneryChunk(i);
+      const chunkGroup = this.createSceneryChunk(i, railGeo, railMat, envShared);
       const baseOffsetZ = 24 - i * this.chunkSpacing;
       chunkGroup.position.z = baseOffsetZ;
       this.root.add(chunkGroup);
@@ -178,78 +193,146 @@ export class WorldManager {
     return g;
   }
 
-  private createSceneryChunk(index: number): THREE.Group {
+  private createEnvSharedAssets(): Record<string, THREE.BufferGeometry | THREE.Material | THREE.Material[]> {
+    const assets: Record<string, THREE.BufferGeometry | THREE.Material | THREE.Material[]> = {};
+    const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+      this.sharedGeos.push(g);
+      return g;
+    };
+    const trackMat = <T extends THREE.Material>(m: T): T => {
+      this.sharedMats.push(m);
+      return m;
+    };
+
+    if (this.env.id === 'city_highway' || this.env.id === 'night_city') {
+      assets.poleGeo = trackGeo(new THREE.CylinderGeometry(0.1, 0.14, 7.6, 8));
+      assets.armGeo = trackGeo(new THREE.BoxGeometry(2.4, 0.14, 0.14));
+      assets.bulbGeo = trackGeo(new THREE.BoxGeometry(0.9, 0.12, 0.28));
+      assets.gantryGeo = trackGeo(new THREE.BoxGeometry(ROAD_WIDTH + 2.4, 0.42, 0.45));
+      assets.signGeo = trackGeo(new THREE.BoxGeometry(5.6, 1.4, 0.18));
+
+      assets.poleMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.7 }));
+      assets.lampMats = [
+        trackMat(
+          new THREE.MeshStandardMaterial({
+            color: this.env.isNight ? 0x00e5ff : 0xffe8b5,
+            emissive: new THREE.Color(this.env.isNight ? 0x00e5ff : 0xffe8b5),
+            emissiveIntensity: this.env.isNight ? 2.6 : 1.5,
+          }),
+        ),
+        trackMat(
+          new THREE.MeshStandardMaterial({
+            color: this.env.isNight ? 0xc084fc : 0xffe8b5,
+            emissive: new THREE.Color(this.env.isNight ? 0xc084fc : 0xffe8b5),
+            emissiveIntensity: this.env.isNight ? 2.6 : 1.5,
+          }),
+        ),
+      ];
+      assets.archMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: this.env.isNight ? 0x00e5ff : 0x1e293b,
+          emissive: this.env.isNight ? new THREE.Color(0x00e5ff) : new THREE.Color(0x000000),
+          emissiveIntensity: this.env.isNight ? 1.4 : 0,
+          roughness: 0.4,
+          metalness: 0.7,
+        }),
+      );
+      assets.signMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: this.env.isNight ? 0x9b5cff : 0x047857,
+          emissive: this.env.isNight ? new THREE.Color(0x9b5cff) : new THREE.Color(0x065f46),
+          emissiveIntensity: this.env.isNight ? 0.9 : 0.35,
+          roughness: 0.5,
+        }),
+      );
+      assets.bldgMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: this.textures.buildingMap,
+          roughness: 0.55,
+          metalness: 0.25,
+          emissive: this.env.isNight ? new THREE.Color(0x1f2a4d) : new THREE.Color(0x080c16),
+          emissiveIntensity: this.env.isNight ? 0.65 : 0.2,
+        }),
+      );
+      assets.trimMats = [0x00e5ff, 0xff6a00, 0xa855f7, 0xff2a7a].map((hex) =>
+        trackMat(new THREE.MeshBasicMaterial({ color: hex })),
+      );
+    } else if (this.env.id === 'desert_road') {
+      assets.mesaMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xb4532a, roughness: 0.92, metalness: 0.02 }));
+      assets.duneMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xd99457, roughness: 0.95 }));
+      assets.cactusMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x2f6f3e, roughness: 0.85 }));
+      assets.trunkGeo = trackGeo(new THREE.CylinderGeometry(0.22, 0.26, 3.2, 8));
+      assets.armLGeo = trackGeo(new THREE.CylinderGeometry(0.15, 0.16, 1.2, 6));
+      assets.armRGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.16, 1.0, 6));
+    } else if (this.env.id === 'mountain_road') {
+      assets.trunkMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x4a3322, roughness: 0.9 }));
+      assets.foliageMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1e4d32, roughness: 0.85 }));
+      assets.peakMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88 }));
+      assets.snowMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.65 }));
+      assets.trunkGeo = trackGeo(new THREE.CylinderGeometry(0.22, 0.32, 1.6, 6));
+      assets.cone1Geo = trackGeo(new THREE.ConeGeometry(1.6, 3.2, 7));
+      assets.cone2Geo = trackGeo(new THREE.ConeGeometry(1.15, 2.5, 7));
+    } else if (this.env.id === 'coastal_highway') {
+      assets.cliffMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x8c7a6b, roughness: 0.9 }));
+      assets.trunkMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x7c5333, roughness: 0.88 }));
+      assets.frondMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.72 }));
+      assets.trunkGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.32, 6.2, 7));
+      assets.frondGeo = trackGeo(new THREE.BoxGeometry(0.55, 0.08, 2.8));
+    }
+
+    return assets;
+  }
+
+  private createSceneryChunk(
+    index: number,
+    railGeo: THREE.BufferGeometry,
+    railMat: THREE.Material,
+    assets: Record<string, THREE.BufferGeometry | THREE.Material | THREE.Material[]>,
+  ): THREE.Group {
     const chunk = new THREE.Group();
     const railX = ROAD_WIDTH * 0.5 + 0.55;
 
     // Continuous guardrail segments on both sides
-    const railMat = new THREE.MeshStandardMaterial({
-      color: this.env.isNight ? 0x334155 : 0x94a3b8,
-      roughness: 0.45,
-      metalness: 0.65,
-    });
-    const railGeo = new THREE.BoxGeometry(0.18, 0.62, this.chunkSpacing);
     const leftRail = new THREE.Mesh(railGeo, railMat);
     leftRail.position.set(-railX, 0.42, 0);
-    const rightRail = leftRail.clone();
+    const rightRail = new THREE.Mesh(railGeo, railMat);
     rightRail.position.x = railX;
+    rightRail.position.y = 0.42;
     chunk.add(leftRail, rightRail);
 
     // Streetlights or Neon Light Arches
     if (this.env.id === 'city_highway' || this.env.id === 'night_city') {
-      const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.7 });
-      const lampColor = this.env.isNight ? (index % 2 === 0 ? 0x00e5ff : 0xc084fc) : 0xffe8b5;
-      const lampMat = new THREE.MeshStandardMaterial({
-        color: lampColor,
-        emissive: new THREE.Color(lampColor),
-        emissiveIntensity: this.env.isNight ? 2.6 : 1.5,
-      });
+      const poleGeo = assets.poleGeo as THREE.BufferGeometry;
+      const armGeo = assets.armGeo as THREE.BufferGeometry;
+      const bulbGeo = assets.bulbGeo as THREE.BufferGeometry;
+      const poleMat = assets.poleMat as THREE.Material;
+      const lampMats = assets.lampMats as THREE.Material[];
+      const lampMat = lampMats[index % lampMats.length];
 
       for (const side of [-1, 1]) {
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 7.6, 8), poleMat);
+        const pole = new THREE.Mesh(poleGeo, poleMat);
         pole.position.set(side * (railX + 0.55), 3.8, 0);
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.14, 0.14), poleMat);
+        const arm = new THREE.Mesh(armGeo, poleMat);
         arm.position.set(side * (railX - 0.55), 7.55, 0);
-        const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.12, 0.28), lampMat);
+        const bulb = new THREE.Mesh(bulbGeo, lampMat);
         bulb.position.set(side * (railX - 1.3), 7.45, 0);
         chunk.add(pole, arm, bulb);
       }
 
       // Occasional highway overhead gantry / neon arch
       if (index % 3 === 0) {
-        const archMat = new THREE.MeshStandardMaterial({
-          color: this.env.isNight ? 0x00e5ff : 0x1e293b,
-          emissive: this.env.isNight ? new THREE.Color(0x00e5ff) : new THREE.Color(0x000000),
-          emissiveIntensity: this.env.isNight ? 1.4 : 0,
-          roughness: 0.4,
-          metalness: 0.7,
-        });
-        const gantry = new THREE.Mesh(new THREE.BoxGeometry(ROAD_WIDTH + 2.4, 0.42, 0.45), archMat);
+        const gantry = new THREE.Mesh(assets.gantryGeo as THREE.BufferGeometry, assets.archMat as THREE.Material);
         gantry.position.set(0, 7.6, 0);
         chunk.add(gantry);
 
-        // Highway direction sign board
-        const signMat = new THREE.MeshStandardMaterial({
-          color: this.env.isNight ? 0x9b5cff : 0x047857,
-          emissive: this.env.isNight ? new THREE.Color(0x9b5cff) : new THREE.Color(0x065f46),
-          emissiveIntensity: this.env.isNight ? 0.9 : 0.35,
-          roughness: 0.5,
-        });
-        const sign = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.4, 0.18), signMat);
+        const sign = new THREE.Mesh(assets.signGeo as THREE.BufferGeometry, assets.signMat as THREE.Material);
         sign.position.set(index % 2 === 0 ? -3.2 : 3.2, 8.1, 0.25);
         chunk.add(sign);
       }
 
-      // Skyscrapers flanking both sides
-      const bldgMat = new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        map: this.textures.buildingMap,
-        roughness: 0.55,
-        metalness: 0.25,
-        emissive: this.env.isNight ? new THREE.Color(0x1f2a4d) : new THREE.Color(0x080c16),
-        emissiveIntensity: this.env.isNight ? 0.65 : 0.2,
-      });
-      const accentNeonColors = [0x00e5ff, 0xff6a00, 0xa855f7, 0xff2a7a];
+      const bldgMat = assets.bldgMat as THREE.Material;
+      const trimMats = assets.trimMats as THREE.Material[];
 
       for (const side of [-1, 1]) {
         const seed = index * 7 + (side > 0 ? 3 : 1);
@@ -260,44 +343,38 @@ export class WorldManager {
         b1.position.set(side * (railX + 9 + w1 * 0.5), h1 * 0.5 - 0.1, -6);
         chunk.add(b1);
 
-        // Roofline neon trim on towers
-        const trimHex = accentNeonColors[seed % accentNeonColors.length];
         const trim = new THREE.Mesh(
           new THREE.BoxGeometry(w1 + 0.25, 0.38, d1 + 0.25),
-          new THREE.MeshBasicMaterial({ color: trimHex }),
+          trimMats[seed % trimMats.length],
         );
         trim.position.set(b1.position.x, h1 - 0.5, b1.position.z);
         chunk.add(trim);
 
-        // Background taller tower
         const h2 = 30 + ((seed * 19) % 42);
         const b2 = new THREE.Mesh(new THREE.BoxGeometry(12, h2, 12), bldgMat);
         b2.position.set(side * (railX + 26 + ((seed * 3) % 10)), h2 * 0.5 - 0.1, 8);
         chunk.add(b2);
       }
     } else if (this.env.id === 'desert_road') {
-      // Mesas, red rock formations, saguaro cacti & desert signposts
-      const mesaMat = new THREE.MeshStandardMaterial({ color: 0xb4532a, roughness: 0.92, metalness: 0.02 });
-      const duneMat = new THREE.MeshStandardMaterial({ color: 0xd99457, roughness: 0.95 });
-      const cactusMat = new THREE.MeshStandardMaterial({ color: 0x2f6f3e, roughness: 0.85 });
+      const mesaMat = assets.mesaMat as THREE.Material;
+      const duneMat = assets.duneMat as THREE.Material;
+      const cactusMat = assets.cactusMat as THREE.Material;
 
       for (const side of [-1, 1]) {
         const seed = index * 11 + (side > 0 ? 5 : 2);
-        // Saguaro cactus (composite 3-part)
         const cGroup = new THREE.Group();
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 3.2, 8), cactusMat);
+        const trunk = new THREE.Mesh(assets.trunkGeo as THREE.BufferGeometry, cactusMat);
         trunk.position.y = 1.6;
-        const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.16, 1.2, 6), cactusMat);
+        const armL = new THREE.Mesh(assets.armLGeo as THREE.BufferGeometry, cactusMat);
         armL.position.set(-0.48, 2.0, 0);
         armL.rotation.z = 0.5;
-        const armR = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 1.0, 6), cactusMat);
+        const armR = new THREE.Mesh(assets.armRGeo as THREE.BufferGeometry, cactusMat);
         armR.position.set(0.44, 1.6, 0);
         armR.rotation.z = -0.5;
         cGroup.add(trunk, armL, armR);
         cGroup.position.set(side * (railX + 4.5 + (seed % 7)), -0.06, -4 + (seed % 12));
         chunk.add(cGroup);
 
-        // Distant flat-top sandstone mesa or dune
         if (seed % 2 === 0) {
           const mesaH = 12 + (seed % 18);
           const mesa = new THREE.Mesh(new THREE.CylinderGeometry(8, 15, mesaH, 7), mesaMat);
@@ -310,21 +387,20 @@ export class WorldManager {
         }
       }
     } else if (this.env.id === 'mountain_road') {
-      // Multi-tier conifer pine trees, alpine rocks & tall mountain peaks
-      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3322, roughness: 0.9 });
-      const foliageMat = new THREE.MeshStandardMaterial({ color: 0x1e4d32, roughness: 0.85 });
-      const peakMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88 });
-      const snowMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.65 });
+      const trunkMat = assets.trunkMat as THREE.Material;
+      const foliageMat = assets.foliageMat as THREE.Material;
+      const peakMat = assets.peakMat as THREE.Material;
+      const snowMat = assets.snowMat as THREE.Material;
 
       for (const side of [-1, 1]) {
         const seed = index * 9 + (side > 0 ? 4 : 1);
         for (let t = 0; t < 2; t++) {
           const tree = new THREE.Group();
-          const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.32, 1.6, 6), trunkMat);
+          const tr = new THREE.Mesh(assets.trunkGeo as THREE.BufferGeometry, trunkMat);
           tr.position.y = 0.8;
-          const c1 = new THREE.Mesh(new THREE.ConeGeometry(1.6, 3.2, 7), foliageMat);
+          const c1 = new THREE.Mesh(assets.cone1Geo as THREE.BufferGeometry, foliageMat);
           c1.position.y = 2.8;
-          const c2 = new THREE.Mesh(new THREE.ConeGeometry(1.15, 2.5, 7), foliageMat);
+          const c2 = new THREE.Mesh(assets.cone2Geo as THREE.BufferGeometry, foliageMat);
           c2.position.y = 4.6;
           tree.add(tr, c1, c2);
           const sc = 0.85 + ((seed + t * 3) % 5) * 0.12;
@@ -337,7 +413,6 @@ export class WorldManager {
           chunk.add(tree);
         }
 
-        // Tall alpine mountain ridge with snow cap
         const peakH = 26 + ((seed * 7) % 24);
         const peak = new THREE.Mesh(new THREE.ConeGeometry(22, peakH, 6), peakMat);
         peak.position.set(side * (railX + 38 + (seed % 12)), peakH * 0.5 - 0.5, 0);
@@ -346,10 +421,9 @@ export class WorldManager {
         chunk.add(peak, cap);
       }
     } else if (this.env.id === 'coastal_highway') {
-      // Left side: sunlit coastal cliffs; Right side: golden beach & swaying palm trees facing ocean
-      const cliffMat = new THREE.MeshStandardMaterial({ color: 0x8c7a6b, roughness: 0.9 });
-      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x7c5333, roughness: 0.88 });
-      const frondMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.72 });
+      const cliffMat = assets.cliffMat as THREE.Material;
+      const trunkMat = assets.trunkMat as THREE.Material;
+      const frondMat = assets.frondMat as THREE.Material;
 
       const seed = index * 13;
       const cliffH = 16 + (seed % 18);
@@ -357,25 +431,23 @@ export class WorldManager {
       cliff.position.set(-(railX + 24 + (seed % 10)), cliffH * 0.5 - 0.2, 0);
       chunk.add(cliff);
 
-      // Palm trees along beach side (composite trunk + 5 angled fronds)
       const palm = new THREE.Group();
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.32, 6.2, 7), trunkMat);
+      const trunk = new THREE.Mesh(assets.trunkGeo as THREE.BufferGeometry, trunkMat);
       trunk.position.y = 3.1;
       trunk.rotation.z = -0.1;
       palm.add(trunk);
 
       for (let f = 0; f < 5; f++) {
         const angle = (f / 5) * Math.PI * 2;
-        const frond = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 2.8), frondMat);
+        const frond = new THREE.Mesh(assets.frondGeo as THREE.BufferGeometry, frondMat);
         frond.position.set(Math.sin(angle) * 1.15 + 0.25, 6.1, Math.cos(angle) * 1.15);
         frond.rotation.y = angle;
         frond.rotation.x = 0.38;
         palm.add(frond);
       }
-      palm.position.set(railX + 5.5 + (seed % 5), -0.06, -4 + (seed % 12));
+      palm.position.set(railX + 4.5 + (seed % 4), -0.06, -4 + (seed % 12));
       chunk.add(palm);
 
-      // Left-side palm or coastal lamp
       const leftPalm = palm.clone();
       leftPalm.position.set(-(railX + 5.2), -0.06, 8);
       leftPalm.scale.setScalar(0.85);
@@ -403,13 +475,14 @@ export class WorldManager {
     this.textures.roadBump.offset.y = -(distanceM / roadRepeatMeters);
     this.textures.groundMap.offset.y = -(distanceM / 12.8);
 
-    // Bend road vertices along Z only when active highway curvature is non-zero
+    // Bend road vertices along Z when active highway curvature is non-zero; reset straight once when returning to showroom
     const curveStrength = isShowroom ? 0 : this.env.curveStrength;
     const baseCurveX = getRoadCurveX(distanceM, curveStrength);
     if (curveStrength > 0) {
       const posAttr = this.roadMesh.geometry.attributes.position as THREE.BufferAttribute;
+      const uvAttr = this.roadMesh.geometry.attributes.uv as THREE.BufferAttribute;
       for (let i = 0; i < posAttr.count; i++) {
-        const u = this.roadMesh.geometry.attributes.uv.getX(i);
+        const u = uvAttr.getX(i);
         const localZ = posAttr.getZ(i);
         const worldZ = localZ + this.roadMesh.position.z;
         const aheadDist = Math.max(0, -worldZ);
@@ -417,6 +490,15 @@ export class WorldManager {
         posAttr.setX(i, (u - 0.5) * ROAD_WIDTH + curveOffset);
       }
       posAttr.needsUpdate = true;
+      this.roadIsStraight = false;
+    } else if (!this.roadIsStraight) {
+      const posAttr = this.roadMesh.geometry.attributes.position as THREE.BufferAttribute;
+      const uvAttr = this.roadMesh.geometry.attributes.uv as THREE.BufferAttribute;
+      for (let i = 0; i < posAttr.count; i++) {
+        posAttr.setX(i, (uvAttr.getX(i) - 0.5) * ROAD_WIDTH);
+      }
+      posAttr.needsUpdate = true;
+      this.roadIsStraight = true;
     }
 
     // Recycle scenery chunks endlessly ahead of player
@@ -445,16 +527,20 @@ export class WorldManager {
 
   public dispose(): void {
     this.textures.dispose();
+    const geos = new Set<THREE.BufferGeometry>(this.sharedGeos);
+    const mats = new Set<THREE.Material>(this.sharedMats);
     this.root.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
-        mesh.geometry.dispose();
+        geos.add(mesh.geometry);
         if (Array.isArray(mesh.material)) {
-          mesh.material.forEach((m) => m.dispose());
+          mesh.material.forEach((m) => mats.add(m));
         } else {
-          mesh.material.dispose();
+          mats.add(mesh.material);
         }
       }
     });
+    geos.forEach((g) => g.dispose());
+    mats.forEach((m) => m.dispose());
   }
 }

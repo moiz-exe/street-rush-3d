@@ -9,7 +9,7 @@ import { ModesModal } from './components/ModesModal';
 import { RacingHud } from './components/RacingHud';
 import { SettingsModal } from './components/SettingsModal';
 import { TitleLogo } from './components/TitleLogo';
-import { MISSIONS } from './game/catalog';
+import { MISSIONS, VEHICLE_MAP } from './game/catalog';
 import { StreetRushEngine } from './game/engine';
 import {
   claimAchievement,
@@ -81,14 +81,23 @@ export default function App() {
   const saveRef = useRef<PlayerSave>(save);
   const gameStateRef = useRef<GameState>(gameState);
   const menuPanelRef = useRef<MenuPanel>(menuPanel);
+  const pauseSettingsOpenRef = useRef<boolean>(pauseSettingsOpen);
+  const toastTimerRef = useRef<number | null>(null);
 
   saveRef.current = save;
   gameStateRef.current = gameState;
   menuPanelRef.current = menuPanel;
+  pauseSettingsOpenRef.current = pauseSettingsOpen;
 
   const showToast = useCallback((msg: string) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
     setToast(msg);
-    window.setTimeout(() => setToast(null), 2400);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 2400);
   }, []);
 
   const commitSave = useCallback((next: PlayerSave) => {
@@ -174,6 +183,7 @@ export default function App() {
 
     return () => {
       window.clearTimeout(timer);
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
       engine.dispose();
       engineRef.current = null;
     };
@@ -245,12 +255,22 @@ export default function App() {
           setGameState('paused');
         }
       } else if (state === 'paused') {
+        if (code === 'Escape' && pauseSettingsOpenRef.current && !e.repeat) {
+          e.preventDefault();
+          setPauseSettingsOpen(false);
+          return;
+        }
         if ((code === 'Escape' || code === 'KeyP') && !e.repeat) {
           e.preventDefault();
           setPauseSettingsOpen(false);
           engineRef.current?.setPaused(false);
           document.body.dataset.state = 'playing';
           setGameState('playing');
+        }
+      } else if (state === 'gameover') {
+        if (code === 'Enter' && !e.repeat && document.activeElement?.tagName !== 'BUTTON') {
+          e.preventDefault();
+          handleStartRaceRef.current();
         }
       }
     };
@@ -484,6 +504,11 @@ export default function App() {
     setPreviewVehicleId(saveRef.current.selectedVehicleId);
     engineRef.current?.returnToShowroom();
     engineRef.current?.setShowroomView('garage');
+    engineRef.current?.applyEnvironment(saveRef.current.selectedEnvironmentId);
+    engineRef.current?.rebuildPlayerCar(
+      saveRef.current.selectedVehicleId,
+      saveRef.current.customizations[saveRef.current.selectedVehicleId],
+    );
   };
 
   const handleHudControl = (key: keyof Omit<ControlInputState, 'tiltSteer'>, active: boolean) => {
@@ -529,9 +554,9 @@ export default function App() {
         </div>
       )}
 
-      {/* Global Toast Notification */}
+      {/* Global Toast Notification (positioned below top HUD/Garage bar) */}
       {toast && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-[#0a1022] border border-[#00d4ff] text-[#00d4ff] font-display font-bold text-xs uppercase tracking-wider px-5 py-2 shadow-xl">
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 bg-[#0a1022] border border-[#00d4ff] text-[#00d4ff] font-display font-bold text-xs uppercase tracking-wider px-5 py-2 shadow-xl pointer-events-none">
           {toast}
         </div>
       )}
@@ -558,14 +583,16 @@ export default function App() {
               onBack={handleClosePanel}
               onRaceNow={() => {
                 // If user is previewing an owned car, equip it before racing
-                if (
-                  save.ownedVehicles.includes(previewVehicleId) &&
-                  save.selectedVehicleId !== previewVehicleId
-                ) {
-                  const next = { ...save, selectedVehicleId: previewVehicleId };
-                  commitSave(next);
-                  handleStartRace(next);
+                if (save.ownedVehicles.includes(previewVehicleId)) {
+                  if (save.selectedVehicleId !== previewVehicleId) {
+                    const next = { ...save, selectedVehicleId: previewVehicleId };
+                    commitSave(next);
+                    handleStartRace(next);
+                  } else {
+                    handleStartRace();
+                  }
                 } else {
+                  showToast(`Racing in equipped ${VEHICLE_MAP[save.selectedVehicleId].name}`);
                   handleStartRace();
                 }
               }}

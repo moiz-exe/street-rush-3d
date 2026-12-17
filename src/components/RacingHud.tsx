@@ -43,16 +43,36 @@ export function RacingHud({
   const filledPips = Math.ceil((hud.health / hud.maxHealth) * hullPips);
 
   const bindTouch = (key: keyof Omit<ControlInputState, 'tiltSteer'>) => ({
-    onPointerDown: (e: React.PointerEvent) => {
+    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
       e.preventDefault();
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore if pointer capture is unsupported
+      }
       onControlChange(key, true);
     },
-    onPointerUp: (e: React.PointerEvent) => {
+    onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
       e.preventDefault();
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore
+      }
       onControlChange(key, false);
     },
-    onPointerLeave: () => onControlChange(key, false),
-    onPointerCancel: () => onControlChange(key, false),
+    onPointerCancel: (e: React.PointerEvent<HTMLButtonElement>) => {
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore
+      }
+      onControlChange(key, false);
+    },
   });
 
   return (
@@ -106,19 +126,21 @@ export function RacingHud({
           )}
         </div>
 
-        {/* Center Top Callouts (Near Miss / Checkpoint banners) */}
-        <div className="hidden md:flex flex-col items-center gap-1.5">
-          {hud.nearMissBanner && (
-            <div className="bg-[#0a1022]/95 border border-[#00d4ff] px-4 py-1 font-display font-bold text-sm tracking-widest text-[#00d4ff] uppercase shadow-lg">
-              {hud.nearMissBanner}
-            </div>
-          )}
-          {hud.checkpointBanner && (
-            <div className="bg-[#1b1108]/95 border border-[#ff6a00] px-4 py-1 font-display font-bold text-sm tracking-widest text-[#ff6a00] uppercase shadow-lg">
-              {hud.checkpointBanner}
-            </div>
-          )}
-        </div>
+        {/* Center Top Callouts (Near Miss / Checkpoint banners - visible on both desktop & mobile) */}
+        {(hud.nearMissBanner || hud.checkpointBanner) && (
+          <div className="fixed top-18 sm:static left-1/2 -translate-x-1/2 sm:translate-x-0 flex flex-col items-center gap-1.5 z-20 pointer-events-none">
+            {hud.nearMissBanner && (
+              <div className="bg-[#0a1022]/95 border border-[#00d4ff] px-3 sm:px-4 py-1 font-display font-bold text-xs sm:text-sm tracking-widest text-[#00d4ff] uppercase shadow-lg whitespace-nowrap">
+                {hud.nearMissBanner}
+              </div>
+            )}
+            {hud.checkpointBanner && (
+              <div className="bg-[#1b1108]/95 border border-[#ff6a00] px-3 sm:px-4 py-1 font-display font-bold text-xs sm:text-sm tracking-widest text-[#ff6a00] uppercase shadow-lg whitespace-nowrap">
+                {hud.checkpointBanner}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Top-Right Cluster: Distance, Coins, Hull Integrity + Utility Buttons */}
         <div className="flex flex-col items-end gap-1.5 shrink-0">
