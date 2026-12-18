@@ -1,20 +1,24 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# STREET RUSH 3D
 
-# Run and deploy your AI Studio app
+3D WebGL street racer (React + Three.js + Vite).
 
-This contains everything you need to run your app locally.
+## Run locally
+```
+npm install
+npm run dev          # http://localhost:3000
+```
 
-View your app in AI Studio: https://ai.studio/apps/e8e4cc17-637f-40b3-b67d-b9b52dbd1f26
+## Build
+```
+npm run build              # -> dist/index.html (single file). Use for GitHub Pages / itch.io
+npm run build:crazygames   # -> street-rush-3d-crazygames.zip (same build + CrazyGames SDK)
+```
 
-## Run Locally
+## GitHub Pages
+Repo -> Settings -> Pages -> **Source: GitHub Actions**. Push to `main`; the workflow in
+`.github/workflows/deploy.yml` builds and deploys `dist/`.
+(Do NOT use "Deploy from a branch": that serves the raw source, which browsers can't run.)
 
-**Prerequisites:**  Node.js
-
-
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+## CrazyGames
+Upload `street-rush-3d-crazygames.zip` at https://developer.crazygames.com. The SDK is only
+active on crazygames.com / localhost, so it never interferes with other hosts.

@@ -4,21 +4,13 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
-export default defineConfig(({command}) => {
-  if (command === 'build') {
-    process.env.NODE_ENV = 'production';
-  }
+export default defineConfig(({mode}) => {
   return {
     base: './',
-    define:
-      command === 'build'
-        ? {'process.env.NODE_ENV': JSON.stringify('production')}
-        : undefined,
     build: {
       assetsInlineLimit: 100000000,
       cssCodeSplit: false,
       rollupOptions: {
-        input: path.resolve(__dirname, 'src/shell.html'),
         output: {
           format: 'iife' as const,
           name: 'StreetRush3D',
@@ -31,30 +23,17 @@ export default defineConfig(({command}) => {
     plugins: [
       react(),
       tailwindcss(),
-      // In Vite dev mode (npm run dev), serve src/shell.html so TypeScript/React
-      // compiles live from src/ while root index.html stays a standalone HTML5 build.
+      // `npm run build:crazygames` -> adds the CrazyGames SDK script to <head> (required by CrazyGames).
+      // The normal build (GitHub Pages etc.) does NOT include it.
       {
-        name: 'dev-shell-html',
-        apply: 'serve',
-        configureServer(server) {
-          server.middlewares.use(async (req, res, next) => {
-            const urlPath = (req.url || '/').split('?')[0];
-            if (urlPath === '/' || urlPath === '/index.html') {
-              try {
-                const shellPath = path.resolve(__dirname, 'src/shell.html');
-                const rawHtml = fs.readFileSync(shellPath, 'utf8');
-                const transformed = await server.transformIndexHtml(req.url || '/', rawHtml);
-                res.statusCode = 200;
-                res.setHeader('Content-Type', 'text/html');
-                res.end(transformed);
-                return;
-              } catch (err) {
-                next(err as Error);
-                return;
-              }
-            }
-            next();
-          });
+        name: 'crazygames-sdk',
+        apply: 'build',
+        transformIndexHtml(html: string) {
+          if (mode !== 'crazygames') return html;
+          return html.replace(
+            '</head>',
+            '    <script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>\n  </head>',
+          );
         },
       },
       // Copies src/assets into dist/ so root-relative URLs like
@@ -75,9 +54,8 @@ export default defineConfig(({command}) => {
           }
         },
       },
-      // Packages a 100% self-contained single-file HTML5 build (inline CSS + inline IIFE JS)
-      // into both dist/index.html and root ./index.html so opening index.html itself works
-      // anywhere (file://, GitHub Pages, CrazyGames, itch.io, or any static host).
+      // Packages dist/index.html as a single-file, non-module HTML5 build that works
+      // anywhere (file://, GitHub Pages, CrazyGames, itch.io).
       {
         name: 'standalone-html5-bundle',
         apply: 'build',
@@ -87,12 +65,8 @@ export default defineConfig(({command}) => {
           }
           const distDir = path.resolve(__dirname, 'dist');
           const assetsDir = path.resolve(distDir, 'assets');
-          const builtShellPath = path.resolve(distDir, 'src/shell.html');
           const distHtmlPath = path.resolve(distDir, 'index.html');
-          const rootHtmlPath = path.resolve(__dirname, 'index.html');
-          const sourceHtmlPath = fs.existsSync(builtShellPath) ? builtShellPath : distHtmlPath;
-
-          if (!fs.existsSync(sourceHtmlPath) || !fs.existsSync(assetsDir)) {
+          if (!fs.existsSync(distHtmlPath) || !fs.existsSync(assetsDir)) {
             return;
           }
 
@@ -105,7 +79,8 @@ export default defineConfig(({command}) => {
             .map((f) => fs.readFileSync(path.join(assetsDir, f), 'utf8'))
             .join('\n');
 
-          let html = fs.readFileSync(sourceHtmlPath, 'utf8');
+          let html = fs.readFileSync(distHtmlPath, 'utf8');
+          html = html.replace(/<script\b[^>]*data-standalone-fallback="true"[^>]*>[\s\S]*?<\/script>/gi, '');
           html = html.replace(/<script\b[^>]*type="module"[^>]*>[\s\S]*?<\/script>/gi, '');
           html = html.replace(/<link\b[^>]*rel="stylesheet"[^>]*>/gi, '');
 
@@ -117,15 +92,7 @@ export default defineConfig(({command}) => {
             const safeJs = jsCode.replace(/<\/script/gi, '<\\/script');
             html = html.replace('</body>', () => `  <script>\n${safeJs}\n  </script>\n  </body>`);
           }
-
           fs.writeFileSync(distHtmlPath, html, 'utf8');
-          fs.writeFileSync(rootHtmlPath, html, 'utf8');
-
-          // Clean up intermediate dist/src/shell.html and external dist/assets so dist/index.html is purely standalone
-          if (fs.existsSync(builtShellPath)) {
-            fs.rmSync(path.resolve(distDir, 'src'), {recursive: true, force: true});
-          }
-          fs.rmSync(assetsDir, {recursive: true, force: true});
         },
       },
     ],
