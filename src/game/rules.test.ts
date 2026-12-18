@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MISSIONS, VEHICLE_MAP } from './catalog';
 import {
+  calculateNearMissBonus,
   calculateRunPayout,
   canClaimDailyReward,
   checkVehicleCollision,
@@ -189,3 +190,20 @@ test('missions, payouts, XP leveling, and achievements evaluate cleanly', () => 
   assert.equal(achRes.ok, true);
   assert.equal(achRes.save.coins, save.coins + 300);
 });
+
+test('near-miss streak multiplier scales score & nitro up to 4x cap', () => {
+  const s1 = calculateNearMissBonus('endless', 1);
+  const s3 = calculateNearMissBonus('endless', 3);
+  const s6 = calculateNearMissBonus('endless', 6);
+  const tc2 = calculateNearMissBonus('traffic_challenge', 2);
+
+  assert.equal(s1.multiplier, 1);
+  assert.equal(s1.scoreBonus, 250);
+  assert.equal(s3.multiplier, 3);
+  assert.equal(s3.scoreBonus, 750);
+  assert.equal(s6.multiplier, 4);
+  assert.equal(s6.scoreBonus, 1000);
+  assert.equal(tc2.scoreBonus, 900);
+  assert.ok(s3.nitroGain > s1.nitroGain);
+});
+

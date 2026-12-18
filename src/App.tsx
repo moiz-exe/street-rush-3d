@@ -51,6 +51,7 @@ const INITIAL_HUD: HudSnapshot = {
   maxHealth: 100,
   collisions: 0,
   nearMisses: 0,
+  nearMissStreak: 0,
   nearMissBanner: null,
   checkpointBanner: null,
   timeRemainingSec: null,

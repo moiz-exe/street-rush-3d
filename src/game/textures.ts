@@ -6,6 +6,7 @@ export interface ProceduralTexturePack {
   roadBump: THREE.CanvasTexture;
   groundMap: THREE.CanvasTexture;
   buildingMap: THREE.CanvasTexture;
+  signMap: THREE.CanvasTexture;
   contactShadow: THREE.CanvasTexture;
   skyBackdrop: THREE.CanvasTexture;
   dispose: () => void;
@@ -203,6 +204,47 @@ export function createBuildingFacadeTexture(isNight: boolean, maxAnisotropy: num
   return tex;
 }
 
+export function createHighwaySignTexture(
+  env: EnvironmentSpec,
+  maxAnisotropy: number,
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = env.isNight ? '#1b0f3a' : '#065f46';
+  ctx.fillRect(0, 0, 512, 128);
+
+  // Outer reflective border
+  ctx.strokeStyle = env.isNight ? '#00e5ff' : '#e2e8f0';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(8, 8, 496, 112);
+
+  // Route shield box on left
+  ctx.fillStyle = env.isNight ? '#00e5ff' : '#f8fafc';
+  ctx.fillRect(26, 26, 76, 76);
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 34px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(env.isNight ? 'N9' : 'I-88', 64, 76);
+
+  // Highway label + directional arrows
+  ctx.fillStyle = env.isNight ? '#f8fafc' : '#ffffff';
+  ctx.font = 'bold 30px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(env.isNight ? 'NEON EXPRESSWAY' : 'CITY BAY EXPRESS', 124, 58);
+
+  ctx.fillStyle = env.isNight ? '#ff4ecd' : '#fbbf24';
+  ctx.font = 'bold 24px sans-serif';
+  ctx.fillText('EXIT 4  ▼   ▼   THRU LANES', 124, 96);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  return tex;
+}
+
 export function createSkyGradientTexture(env: EnvironmentSpec): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 64;
@@ -236,6 +278,7 @@ export function buildEnvironmentTextures(
   const road = createRoadTextures(env, maxAnisotropy);
   const groundMap = createGroundTexture(env, maxAnisotropy);
   const buildingMap = createBuildingFacadeTexture(env.isNight, maxAnisotropy);
+  const signMap = createHighwaySignTexture(env, maxAnisotropy);
   const contactShadow = createContactShadowTexture();
   const skyBackdrop = createSkyGradientTexture(env);
 
@@ -244,6 +287,7 @@ export function buildEnvironmentTextures(
     roadBump: road.bump,
     groundMap,
     buildingMap,
+    signMap,
     contactShadow,
     skyBackdrop,
     dispose: () => {
@@ -251,6 +295,7 @@ export function buildEnvironmentTextures(
       road.bump.dispose();
       groundMap.dispose();
       buildingMap.dispose();
+      signMap.dispose();
       contactShadow.dispose();
       skyBackdrop.dispose();
     },

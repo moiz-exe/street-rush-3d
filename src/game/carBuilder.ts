@@ -87,6 +87,30 @@ function buildWheelAssembly(
     }
   }
 
+  // Subtle brake disc & colored caliper behind spoked rims
+  if (rimStyle !== 'aero_disc') {
+    const discGeo = new THREE.CylinderGeometry(radius * 0.46, radius * 0.46, width * 0.36, 14);
+    discGeo.rotateZ(Math.PI / 2);
+    const discMat = new THREE.MeshStandardMaterial({
+      color: 0x64748b,
+      roughness: 0.4,
+      metalness: 0.85,
+    });
+    wheelGroup.add(new THREE.Mesh(discGeo, discMat));
+
+    const caliperMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(accentColor),
+      roughness: 0.35,
+      metalness: 0.55,
+    });
+    const caliper = new THREE.Mesh(
+      new THREE.BoxGeometry(width * 0.52, radius * 0.32, radius * 0.24),
+      caliperMat,
+    );
+    caliper.position.set(0, radius * 0.22, radius * 0.26);
+    wheelGroup.add(caliper);
+  }
+
   // Center cap accent
   const capGeo = new THREE.CylinderGeometry(radius * 0.17, radius * 0.17, width + 0.036, 12);
   capGeo.rotateZ(Math.PI / 2);
@@ -172,13 +196,14 @@ export function buildPlayerCar(
   const root = new THREE.Group();
   const b = spec.body;
 
-  // Materials tuned for realistic reflections without flat white glare on rear faces
+  // Materials tuned for vivid, saturated paint without overhead envMap washout on sloped rear hatches
   const paintMat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(custom.bodyColor),
-    metalness: 0.45,
-    roughness: 0.36,
-    clearcoat: 0.25,
-    clearcoatRoughness: 0.24,
+    metalness: 0.28,
+    roughness: 0.42,
+    clearcoat: 0.16,
+    clearcoatRoughness: 0.28,
+    envMapIntensity: 0.65,
   });
 
   const carbonMat = new THREE.MeshStandardMaterial({
@@ -274,13 +299,30 @@ export function buildPlayerCar(
   grille.position.set(0, chassisBottom + b.bodyHeight * 0.38, -halfL + 0.04);
   root.add(grille);
 
-  // Rear diffuser + dark recessed tail fascia (eliminates flat rear glare)
+  // Rear diffuser + dark recessed tail fascia + subtle license recess
   const rearFascia = new THREE.Mesh(
-    new THREE.BoxGeometry(b.width * 0.88, b.rearDeckHeight * 0.72, 0.08),
+    new THREE.BoxGeometry(b.width * 0.9, b.rearDeckHeight * 0.78, 0.08),
     carbonMat,
   );
   rearFascia.position.set(0, chassisBottom + b.rearDeckHeight * 0.44, halfL - 0.01);
   root.add(rearFascia);
+
+  const rearDiffuser = new THREE.Mesh(
+    new THREE.BoxGeometry(b.width * 0.74, 0.12, 0.14),
+    carbonMat,
+  );
+  rearDiffuser.position.set(0, chassisBottom + 0.05, halfL + 0.01);
+  root.add(rearDiffuser);
+
+  const plateMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    emissive: new THREE.Color(spec.accentColor),
+    emissiveIntensity: 0.35,
+    roughness: 0.3,
+  });
+  const rearPlate = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.14, 0.04), plateMat);
+  rearPlate.position.set(0, chassisBottom + b.rearDeckHeight * 0.38, halfL + 0.035);
+  root.add(rearPlate);
 
   // 3. Sculpted Greenhouse / Cabin (extruded profile with sloped windshield & rear glass)
   const cabinShape = new THREE.Shape();
@@ -429,16 +471,26 @@ export function buildPlayerCar(
     root.add(spoiler);
   }
 
-  // 7. Exhaust pipes & animated Nitro Flame Cones
+  // 7. Exhaust pipes & dual-layer animated Nitro Flame Cones (outer plume + bright core)
   const nitroFlames: THREE.Mesh[] = [];
   const exhaustOffsets = b.shapeClass === 'hyper' ? [-0.26, 0.26] : [-b.width * 0.26, b.width * 0.26];
-  const flameGeo = new THREE.ConeGeometry(0.11, 1.05, 10);
+  const flameGeo = new THREE.ConeGeometry(0.14, 1.25, 10);
   flameGeo.rotateX(Math.PI / 2);
-  flameGeo.translate(0, 0, 0.52);
+  flameGeo.translate(0, 0, 0.6);
   const flameMat = new THREE.MeshBasicMaterial({
-    color: 0x00e5ff,
+    color: 0x00d4ff,
     transparent: true,
-    opacity: 0.9,
+    opacity: 0.75,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const coreGeo = new THREE.ConeGeometry(0.07, 0.72, 8);
+  coreGeo.rotateX(Math.PI / 2);
+  coreGeo.translate(0, 0, 0.35);
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.95,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
@@ -450,8 +502,10 @@ export function buildPlayerCar(
     root.add(pipe);
 
     const flame = new THREE.Mesh(flameGeo, flameMat);
-    flame.position.set(ex, chassisBottom + 0.11, halfL + 0.1);
+    flame.position.set(ex, chassisBottom + 0.11, halfL + 0.09);
     flame.visible = false;
+    const core = new THREE.Mesh(coreGeo, coreMat);
+    flame.add(core);
     root.add(flame);
     nitroFlames.push(flame);
   }
@@ -493,7 +547,13 @@ export function buildPlayerCar(
     [wheelX, rearZ, false],
   ];
 
+  // Carbon wheel-arch fender flares sitting flush over all 4 wheels
+  const archFlareGeo = new THREE.BoxGeometry(0.06, 0.065, b.wheelRadius * 2.05);
   for (const [wx, wz, isFront] of wheelCoords) {
+    const flare = new THREE.Mesh(archFlareGeo, carbonMat);
+    flare.position.set(Math.sign(wx) * (b.width * 0.49), b.wheelRadius * 1.88, wz);
+    root.add(flare);
+
     const wheelMesh = buildWheelAssembly(
       b.wheelRadius,
       b.wheelWidth,
@@ -668,7 +728,7 @@ export function buildTrafficVehicle(
     group.add(body, windowBand, ac1, ac2);
   }
 
-  // Headlights (-Z) & Taillights (+Z)
+  // Headlights (-Z), Taillights (+Z) & Dark Bumper Trim
   const lightY = type === 'truck' || type === 'bus' ? 0.92 : 0.65;
   const lightGeo = new THREE.BoxGeometry(0.38, 0.16, 0.08);
   for (const sx of [-1, 1]) {
@@ -678,10 +738,19 @@ export function buildTrafficVehicle(
     tl.position.set(sx * width * 0.34, lightY, length * 0.5 + 0.02);
     group.add(hl, tl);
   }
+  const bumperGeo = new THREE.BoxGeometry(width * 0.92, 0.18, 0.1);
+  const rearBumper = new THREE.Mesh(bumperGeo, darkMat);
+  rearBumper.position.set(0, 0.34, length * 0.5 + 0.01);
+  const frontGrille = new THREE.Mesh(new THREE.BoxGeometry(width * 0.48, 0.2, 0.08), darkMat);
+  frontGrille.position.set(0, lightY - 0.12, -length * 0.5 - 0.01);
+  group.add(rearBumper, frontGrille);
 
-  // Wheels
+  // Wheels with silver alloy center hubs
   const wheelGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.3, 12);
   wheelGeo.rotateZ(Math.PI / 2);
+  const hubGeo = new THREE.CylinderGeometry(wheelRadius * 0.52, wheelRadius * 0.52, 0.315, 10);
+  hubGeo.rotateZ(Math.PI / 2);
+  const hubMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.75 });
   const wx = width * 0.5 - 0.1;
   for (const [x, z] of [
     [-wx, -wheelBase * 0.5],
@@ -689,7 +758,8 @@ export function buildTrafficVehicle(
     [-wx, wheelBase * 0.5],
     [wx, wheelBase * 0.5],
   ]) {
-    const w = new THREE.Mesh(wheelGeo, wheelMat);
+    const w = new THREE.Group();
+    w.add(new THREE.Mesh(wheelGeo, wheelMat), new THREE.Mesh(hubGeo, hubMat));
     w.position.set(x, wheelRadius, z);
     group.add(w);
     wheels.push(w);

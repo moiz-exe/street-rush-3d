@@ -2,7 +2,7 @@ export function TitleLogo({ compact = false }: { compact?: boolean }) {
   return (
     <div className="select-none">
       <svg
-        viewBox="0 0 420 112"
+        viewBox="0 0 436 112"
         className={compact ? 'w-56 h-auto' : 'w-full max-w-[350px] h-auto'}
         role="img"
         aria-label="STREET RUSH 3D — Drive Fast. Rule The Streets."
@@ -18,9 +18,9 @@ export function TitleLogo({ compact = false }: { compact?: boolean }) {
         <polygon points="4,16 42,16 32,26 0,26" fill="#00d4ff" />
         <polygon points="48,16 68,16 58,26 38,26" fill="#ff6a00" />
         <polygon points="74,16 86,16 76,26 64,26" fill="#9b5cff" />
-        <line x1="94" y1="21" x2="404" y2="21" stroke="#1e293b" strokeWidth="2" />
+        <line x1="94" y1="21" x2="424" y2="21" stroke="#1e293b" strokeWidth="2" />
 
-        {/* Main display title */}
+        {/* Main display title with deterministic width so fallback fonts never collide with 3D badge */}
         <text
           x="6"
           y="67"
@@ -28,8 +28,9 @@ export function TitleLogo({ compact = false }: { compact?: boolean }) {
           fontFamily="'Chakra Petch', sans-serif"
           fontWeight="700"
           fontStyle="italic"
-          fontSize="45"
-          letterSpacing="2"
+          fontSize="43"
+          textLength="312"
+          lengthAdjust="spacingAndGlyphs"
           stroke="#050814"
           strokeWidth="4"
           paintOrder="stroke fill"
@@ -38,10 +39,10 @@ export function TitleLogo({ compact = false }: { compact?: boolean }) {
         </text>
 
         {/* 3D chamfer badge */}
-        <polygon points="326,28 408,28 394,72 312,72" fill="#ff6a00" />
-        <polygon points="330,32 402,32 390,68 318,68" fill="#0a0e1b" />
+        <polygon points="342,28 428,28 414,72 328,72" fill="#ff6a00" />
+        <polygon points="346,32 422,32 410,68 334,68" fill="#0a0e1b" />
         <text
-          x="360"
+          x="378"
           y="60"
           textAnchor="middle"
           fill="#00d4ff"

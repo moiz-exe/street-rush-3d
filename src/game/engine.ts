@@ -4,6 +4,7 @@ import { SoundEngine } from './audio';
 import { buildPlayerCar, buildTrafficVehicle, type BuiltPlayerCar, type BuiltTrafficVehicle } from './carBuilder';
 import { ENVIRONMENT_MAP, LANE_CENTERS, MISSIONS, VEHICLE_MAP } from './catalog';
 import {
+  calculateNearMissBonus,
   calculateRunPayout,
   checkVehicleCollision,
   evaluateMissionStatus,
@@ -53,7 +54,7 @@ interface TrafficEntity {
 
 interface CoinEntity {
   active: boolean;
-  mesh: THREE.Mesh;
+  mesh: THREE.Group;
   x: number;
   z: number;
 }
@@ -69,6 +70,7 @@ interface ParticleEntity {
   life: number;
   maxLife: number;
   scale: number;
+  stretchZ: number;
   color: THREE.Color;
 }
 
@@ -160,6 +162,8 @@ export class StreetRushEngine {
   private health = 100;
   private collisions = 0;
   private nearMisses = 0;
+  private nearMissStreak = 0;
+  private nearMissStreakTimer = 0;
   private maxSpeedKmh = 0;
   private runElapsedSec = 0;
   private timeRemainingSec: number | null = null;
@@ -324,26 +328,29 @@ export class StreetRushEngine {
       });
     }
 
-    // Pre-allocate 16 collectible glowing gold coins
-    const coinGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.14, 16);
+    // Pre-allocate 16 collectible glowing gold coins with recessed inner ring
+    const coinGeo = new THREE.CylinderGeometry(0.56, 0.56, 0.13, 18);
     coinGeo.rotateX(Math.PI / 2);
     const coinMat = new THREE.MeshStandardMaterial({
       color: 0xffd700,
       emissive: new THREE.Color(0xff9900),
-      emissiveIntensity: 0.75,
+      emissiveIntensity: 0.78,
       metalness: 0.85,
-      roughness: 0.2,
+      roughness: 0.18,
     });
+    const coinRingGeo = new THREE.TorusGeometry(0.36, 0.045, 8, 18);
+    const coinRingMat = new THREE.MeshBasicMaterial({ color: 0xfff3b0 });
     for (let i = 0; i < 16; i++) {
-      const mesh = new THREE.Mesh(coinGeo, coinMat);
-      mesh.visible = false;
-      this.scene.add(mesh);
-      this.coinPool.push({ active: false, mesh, x: 0, z: -200 });
+      const coinGroup = new THREE.Group();
+      coinGroup.add(new THREE.Mesh(coinGeo, coinMat), new THREE.Mesh(coinRingGeo, coinRingMat));
+      coinGroup.visible = false;
+      this.scene.add(coinGroup);
+      this.coinPool.push({ active: false, mesh: coinGroup, x: 0, z: -200 });
     }
 
-    // Pre-allocate InstancedMesh particle ring buffer (sparks, dust, nitro smoke)
+    // Pre-allocate InstancedMesh particle ring buffer (sparks, dust, nitro streaks)
     const maxParticles = 140;
-    const pGeo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
+    const pGeo = new THREE.BoxGeometry(0.16, 0.16, 0.16);
     const pMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
@@ -367,6 +374,7 @@ export class StreetRushEngine {
         life: 0,
         maxLife: 0.4,
         scale: 1,
+        stretchZ: 1,
         color: new THREE.Color(0xffffff),
       });
       this.particleMesh.setMatrixAt(i, _mat4);
@@ -387,6 +395,7 @@ export class StreetRushEngine {
     backVel: number,
     life = 0.42,
     scale = 1,
+    stretchZ = 1,
   ): void {
     for (let i = 0; i < count; i++) {
       const p = this.particles[this.particleCursor];
@@ -401,6 +410,7 @@ export class StreetRushEngine {
       p.life = life * (0.7 + Math.random() * 0.5);
       p.maxLife = p.life;
       p.scale = scale * (0.7 + Math.random() * 0.7);
+      p.stretchZ = stretchZ;
       p.color.setHex(colorHex);
     }
   }
@@ -473,6 +483,9 @@ export class StreetRushEngine {
     if (this.phase === 'showroom' && this.showroomView === 'menu' && w >= 900) {
       // Shift projection center right so the 3D car sits cleanly beside the left menu column
       this.camera.setViewOffset(w, h, -Math.round(w * 0.14), 0, w, h);
+    } else if (this.phase === 'showroom' && this.showroomView === 'garage') {
+      // Lift the 3D car cleanly into the upper-center showcase window above the bottom garage dock
+      this.camera.setViewOffset(w, h, 0, Math.round(h * 0.12), w, h);
     } else {
       this.camera.clearViewOffset();
     }
@@ -537,6 +550,8 @@ export class StreetRushEngine {
     this.health = 100;
     this.collisions = 0;
     this.nearMisses = 0;
+    this.nearMissStreak = 0;
+    this.nearMissStreakTimer = 0;
     this.maxSpeedKmh = this.speedMs * 3.6;
     this.runElapsedSec = 0;
     this.hitstopTimer = 0;
@@ -808,6 +823,10 @@ export class StreetRushEngine {
     this.invulnTimer = Math.max(0, this.invulnTimer - dt);
     this.brakeSoundCooldown = Math.max(0, this.brakeSoundCooldown - dt);
 
+    if (this.nearMissStreakTimer > 0) {
+      this.nearMissStreakTimer -= dt;
+      if (this.nearMissStreakTimer <= 0) this.nearMissStreak = 0;
+    }
     if (this.nearMissBannerTimer > 0) {
       this.nearMissBannerTimer -= dt;
       if (this.nearMissBannerTimer <= 0) this.nearMissBanner = null;
@@ -875,7 +894,7 @@ export class StreetRushEngine {
 
     if (this.nitroActive) {
       this.shakeTrauma = Math.max(this.shakeTrauma, 0.16);
-      this.emitParticles(2, this.lateralX, 0.3, 2.5, 0x00e5ff, 1.2, 0.4, 18, 0.25, 1.0);
+      this.emitParticles(2, this.lateralX, 0.34, 2.5, 0x00e5ff, 1.1, 0.25, 22, 0.22, 0.72, 4.2);
     } else if (this.currentEnvId === 'desert_road' && kin.speedKmh > 70 && Math.random() < 0.35) {
       this.emitParticles(1, this.lateralX, 0.12, 2.2, 0xd99457, 2.2, 1.2, 8, 0.45, 1.8);
     }
@@ -1129,11 +1148,17 @@ export class StreetRushEngine {
       } else if (!t.nearMissed && isNearMiss(playerBounds, trafficBounds, this.speedMs * 3.6)) {
         t.nearMissed = true;
         this.nearMisses += 1;
-        const bonus = this.runMode === 'traffic_challenge' ? 500 : 250;
-        this.score += bonus;
-        this.nitro = Math.min(100, this.nitro + 14);
-        this.nearMissBanner = `NEAR MISS! +${bonus}`;
-        this.nearMissBannerTimer = 1.35;
+        this.nearMissStreak = Math.min(4, this.nearMissStreak + 1);
+        this.nearMissStreakTimer = 3.5;
+        const { scoreBonus, nitroGain, multiplier } = calculateNearMissBonus(
+          this.runMode,
+          this.nearMissStreak,
+        );
+        this.score += scoreBonus;
+        this.nitro = Math.min(100, this.nitro + nitroGain);
+        this.nearMissBanner =
+          multiplier > 1 ? `NEAR MISS x${multiplier}! +${scoreBonus}` : `NEAR MISS! +${scoreBonus}`;
+        this.nearMissBannerTimer = 1.45;
         this.sound.playNearMiss();
       }
 
@@ -1147,6 +1172,8 @@ export class StreetRushEngine {
 
   private handleTrafficCollision(t: TrafficEntity): void {
     this.collisions += 1;
+    this.nearMissStreak = 0;
+    this.nearMissStreakTimer = 0;
     this.hitstopTimer = 0.05;
     this.invulnTimer = 1.15;
     this.shakeTrauma = 0.9;
@@ -1302,7 +1329,7 @@ export class StreetRushEngine {
       const ratio = p.life / p.maxLife;
       const s = p.scale * ratio;
       _pos.set(p.x, Math.max(0.05, p.y), p.z);
-      _scale.set(s, s, s);
+      _scale.set(s, s, s * p.stretchZ);
       _mat4.compose(_pos, _quat, _scale);
       this.particleMesh.setMatrixAt(i, _mat4);
       this.particleMesh.setColorAt(i, p.color);
@@ -1330,6 +1357,7 @@ export class StreetRushEngine {
       maxHealth: 100,
       collisions: this.collisions,
       nearMisses: this.nearMisses,
+      nearMissStreak: this.nearMissStreak,
       nearMissBanner: this.nearMissBanner,
       checkpointBanner: this.checkpointBanner,
       timeRemainingSec: this.timeRemainingSec !== null ? Math.max(0, this.timeRemainingSec) : null,
@@ -1429,9 +1457,14 @@ export class StreetRushEngine {
       });
     }
     for (const c of this.coinPool) {
-      geos.add(c.mesh.geometry);
-      if (Array.isArray(c.mesh.material)) c.mesh.material.forEach((mat) => mats.add(mat));
-      else mats.add(c.mesh.material);
+      c.mesh.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const m = obj as THREE.Mesh;
+          geos.add(m.geometry);
+          if (Array.isArray(m.material)) m.material.forEach((mat) => mats.add(mat));
+          else mats.add(m.material);
+        }
+      });
     }
     if (this.particleMesh) {
       geos.add(this.particleMesh.geometry);

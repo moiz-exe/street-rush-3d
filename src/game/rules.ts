@@ -322,6 +322,20 @@ export function evaluateMissionStatus(
   return { completed: false, failed: false, reason: '' };
 }
 
+/** Compute score & nitro bonus for a near-miss pass, scaling with streak up to 4x. */
+export function calculateNearMissBonus(
+  mode: GameMode,
+  streak: number,
+): { scoreBonus: number; nitroGain: number; multiplier: number } {
+  const multiplier = Math.max(1, Math.min(4, Math.floor(streak)));
+  const base = mode === 'traffic_challenge' ? 450 : 250;
+  return {
+    scoreBonus: base * multiplier,
+    nitroGain: Math.min(26, 12 + (multiplier - 1) * 4),
+    multiplier,
+  };
+}
+
 /** Calculate coin & XP payouts at end of a run. */
 export function calculateRunPayout(params: {
   mode: GameMode;

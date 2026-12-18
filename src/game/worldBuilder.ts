@@ -105,17 +105,31 @@ export class WorldManager {
     this.root.add(this.sunDisc);
 
     // 4. Pooled roadside scenery chunks that recycle ahead of the player (sharing geometries & materials)
-    const railGeo = new THREE.BoxGeometry(0.18, 0.62, this.chunkSpacing);
+    const railGeo = new THREE.BoxGeometry(0.18, 0.56, this.chunkSpacing);
     const railMat = new THREE.MeshStandardMaterial({
       color: this.env.isNight ? 0x334155 : 0x94a3b8,
       roughness: 0.45,
       metalness: 0.65,
     });
-    this.sharedGeos.push(railGeo);
-    this.sharedMats.push(railMat);
+    const postGeo = new THREE.BoxGeometry(0.16, 0.72, 0.16);
+    const postMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      roughness: 0.6,
+      metalness: 0.5,
+    });
+    const markerGeo = new THREE.BoxGeometry(0.12, 0.16, 0.28);
+    const markerMat = new THREE.MeshBasicMaterial({
+      color: this.env.isNight ? 0x00e5ff : 0xff9f1c,
+    });
+    this.sharedGeos.push(railGeo, postGeo, markerGeo);
+    this.sharedMats.push(railMat, postMat, markerMat);
 
     // Prebuild environment-specific shared materials/geometries
     const envShared = this.createEnvSharedAssets();
+    envShared.postGeo = postGeo;
+    envShared.postMat = postMat;
+    envShared.markerGeo = markerGeo;
+    envShared.markerMat = markerMat;
 
     for (let i = 0; i < this.chunkCount; i++) {
       const chunkGroup = this.createSceneryChunk(i, railGeo, railMat, envShared);
@@ -209,7 +223,8 @@ export class WorldManager {
       assets.armGeo = trackGeo(new THREE.BoxGeometry(2.4, 0.14, 0.14));
       assets.bulbGeo = trackGeo(new THREE.BoxGeometry(0.9, 0.12, 0.28));
       assets.gantryGeo = trackGeo(new THREE.BoxGeometry(ROAD_WIDTH + 2.4, 0.42, 0.45));
-      assets.signGeo = trackGeo(new THREE.BoxGeometry(5.6, 1.4, 0.18));
+      assets.gantryLegGeo = trackGeo(new THREE.BoxGeometry(0.4, 7.7, 0.4));
+      assets.signGeo = trackGeo(new THREE.BoxGeometry(6.2, 1.55, 0.18));
 
       assets.poleMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.7 }));
       assets.lampMats = [
@@ -239,10 +254,11 @@ export class WorldManager {
       );
       assets.signMat = trackMat(
         new THREE.MeshStandardMaterial({
-          color: this.env.isNight ? 0x9b5cff : 0x047857,
-          emissive: this.env.isNight ? new THREE.Color(0x9b5cff) : new THREE.Color(0x065f46),
-          emissiveIntensity: this.env.isNight ? 0.9 : 0.35,
-          roughness: 0.5,
+          color: 0xffffff,
+          map: this.textures.signMap,
+          emissive: this.env.isNight ? new THREE.Color(0x3b1f7a) : new THREE.Color(0x064e3b),
+          emissiveIntensity: this.env.isNight ? 0.55 : 0.25,
+          roughness: 0.45,
         }),
       );
       assets.bldgMat = trackMat(
@@ -293,13 +309,26 @@ export class WorldManager {
     const chunk = new THREE.Group();
     const railX = ROAD_WIDTH * 0.5 + 0.55;
 
-    // Continuous guardrail segments on both sides
+    // Continuous guardrail segments on both sides + posts & reflective markers
     const leftRail = new THREE.Mesh(railGeo, railMat);
-    leftRail.position.set(-railX, 0.42, 0);
+    leftRail.position.set(-railX, 0.44, 0);
     const rightRail = new THREE.Mesh(railGeo, railMat);
-    rightRail.position.x = railX;
-    rightRail.position.y = 0.42;
+    rightRail.position.set(railX, 0.44, 0);
     chunk.add(leftRail, rightRail);
+
+    const postGeo = assets.postGeo as THREE.BufferGeometry;
+    const postMat = assets.postMat as THREE.Material;
+    const markerGeo = assets.markerGeo as THREE.BufferGeometry;
+    const markerMat = assets.markerMat as THREE.Material;
+    for (const pz of [-10, 6]) {
+      for (const side of [-1, 1]) {
+        const post = new THREE.Mesh(postGeo, postMat);
+        post.position.set(side * (railX + 0.08), 0.34, pz);
+        const marker = new THREE.Mesh(markerGeo, markerMat);
+        marker.position.set(side * (railX - 0.09), 0.54, pz);
+        chunk.add(post, marker);
+      }
+    }
 
     // Streetlights or Neon Light Arches
     if (this.env.id === 'city_highway' || this.env.id === 'night_city') {
@@ -320,14 +349,18 @@ export class WorldManager {
         chunk.add(pole, arm, bulb);
       }
 
-      // Occasional highway overhead gantry / neon arch
+      // Occasional highway overhead gantry / neon arch with anchored legs
       if (index % 3 === 0) {
         const gantry = new THREE.Mesh(assets.gantryGeo as THREE.BufferGeometry, assets.archMat as THREE.Material);
         gantry.position.set(0, 7.6, 0);
-        chunk.add(gantry);
+        const leftLeg = new THREE.Mesh(assets.gantryLegGeo as THREE.BufferGeometry, assets.poleMat as THREE.Material);
+        leftLeg.position.set(-(railX + 0.5), 3.85, 0);
+        const rightLeg = leftLeg.clone();
+        rightLeg.position.x = railX + 0.5;
+        chunk.add(gantry, leftLeg, rightLeg);
 
         const sign = new THREE.Mesh(assets.signGeo as THREE.BufferGeometry, assets.signMat as THREE.Material);
-        sign.position.set(index % 2 === 0 ? -3.2 : 3.2, 8.1, 0.25);
+        sign.position.set(index % 2 === 0 ? -3.1 : 3.1, 8.1, 0.25);
         chunk.add(sign);
       }
 

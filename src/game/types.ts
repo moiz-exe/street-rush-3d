@@ -200,6 +200,7 @@ export interface HudSnapshot {
   maxHealth: number;
   collisions: number;
   nearMisses: number;
+  nearMissStreak: number;
   nearMissBanner: string | null;
   checkpointBanner: string | null;
   timeRemainingSec: number | null;

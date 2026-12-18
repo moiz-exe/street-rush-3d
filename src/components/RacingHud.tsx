@@ -117,6 +117,24 @@ export function RacingHud({
             </div>
           )}
 
+          {/* Route / Target Distance Progress Bar (Time Trial / Mission) */}
+          {hud.targetDistanceM !== null && hud.targetDistanceM > 0 && (
+            <div className="mt-1.5">
+              <div className="flex justify-between text-[9px] uppercase tracking-wider text-slate-400 font-mono-num">
+                <span>{hud.mode === 'time_trial' ? `CP ${hud.checkpointNumber}` : 'GOAL'}</span>
+                <span>{Math.min(100, Math.round((hud.distanceM / hud.targetDistanceM) * 100))}%</span>
+              </div>
+              <div className="mt-0.5 h-1 bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full bg-[#ff6a00]"
+                  style={{
+                    width: `${Math.min(100, Math.round((hud.distanceM / hud.targetDistanceM) * 100))}%`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
           {/* Mission objective progress */}
           {hud.missionLabel && (
             <div className="mt-1 pt-1 border-t border-slate-800">
@@ -361,8 +379,11 @@ export function RacingHud({
                   }}
                 />
               </div>
-              <div className="mt-1 text-[10px] text-slate-400 font-mono-num">
-                Near Miss: {hud.nearMisses}
+              <div className="mt-1 flex items-center justify-between text-[10px] text-slate-400 font-mono-num">
+                <span>Near Miss: {hud.nearMisses}</span>
+                {hud.nearMissStreak > 1 && (
+                  <span className="text-[#9b5cff] font-bold">x{hud.nearMissStreak}</span>
+                )}
               </div>
             </div>
 

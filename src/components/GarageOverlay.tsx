@@ -211,6 +211,10 @@ export function GarageOverlay({
               </>
             )}
           </button>
+
+          <span className="hidden sm:inline bg-[#0b1020]/90 border border-slate-800 px-2.5 py-1 text-[10px] uppercase tracking-wider text-slate-400">
+            Drag Car to Orbit 360°
+          </span>
         </div>
 
         {!dockCollapsed && (
