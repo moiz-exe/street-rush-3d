@@ -4,9 +4,16 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
-export default defineConfig(() => {
+export default defineConfig(({command}) => {
+  if (command === 'build') {
+    process.env.NODE_ENV = 'production';
+  }
   return {
     base: './',
+    define:
+      command === 'build'
+        ? {'process.env.NODE_ENV': JSON.stringify('production')}
+        : undefined,
     build: {
       assetsInlineLimit: 100000000,
       cssCodeSplit: false,
