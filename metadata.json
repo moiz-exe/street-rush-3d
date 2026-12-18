@@ -1,6 +1,0 @@
-{
-  "name": "STREET RUSH 3D",
-  "description": "DRIVE FAST. RULE THE STREETS. A complete 3D WebGL street racing game with 8 customizable cars, 5 environments, 5 game modes, nitro boosts, traffic, missions, and upgrades.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
