@@ -26,6 +26,34 @@
 
 The game includes a 3D showroom and garage, an in-game HUD, progression systems, and keyboard and touch-friendly controls. Player progress is saved locally in the browser.
 
+## 3D Graphics Showcase
+
+STREET RUSH 3D uses a stylized, low-poly 3D art direction rendered with **Three.js**. The visuals focus on a readable road, a sense of speed, and a clean arcade-racing presentation.
+
+### Highway gameplay
+
+<!-- Add the supplied mobile gameplay screenshot at docs/screenshots/gameplay-mobile.webp -->
+<p align="center">
+  <img src="docs/screenshots/gameplay-mobile.webp" alt="STREET RUSH 3D mobile highway gameplay with city skyline, road, player car, nitro meter, and touch controls" width="320" />
+</p>
+
+### 3D garage and main menu
+
+<!-- Add the supplied desktop garage screenshot at docs/screenshots/garage-desktop.webp -->
+<p align="center">
+  <img src="docs/screenshots/garage-desktop.webp" alt="STREET RUSH 3D 3D garage showing the starter car, city environment, and main menu" width="100%" />
+</p>
+
+### Visual highlights
+
+- **3D city environments** with high-rise buildings, road markings, barriers, and highway scenery.
+- **Third-person driving view** with the player's car centered on the road.
+- **3D vehicle showroom** with an inspectable car displayed in the garage.
+- **Arcade HUD** for score, distance, coins, speed, health, and nitro.
+- **Desktop and mobile layouts** with dedicated touch driving controls.
+
+> Screenshot paths are ready in the README. Add the two supplied images to `docs/screenshots/` using the filenames shown above to make the gallery render on GitHub.
+
 ## Features
 
 - **Five game modes** — Endless Highway, Time Trial, Traffic Challenge, Free Drive, and Mission Mode.
