@@ -16,7 +16,6 @@
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-7-3178c6?logo=typescript&logoColor=white" />
   <img alt="Three.js" src="https://img.shields.io/badge/Three.js-WebGL-black?logo=threedotjs&logoColor=white" />
   <img alt="Vite" src="https://img.shields.io/badge/Vite-8-646cff?logo=vite&logoColor=white" />
-  <img alt="License" src="https://img.shields.io/badge/License-Not%20specified-lightgrey" />
 </p>
 
 ---
