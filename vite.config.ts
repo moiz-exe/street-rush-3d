@@ -4,13 +4,21 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
-export default defineConfig(({mode}) => {
+export default defineConfig(({command, mode}) => {
+  const isBuild = command === 'build';
+  if (isBuild) {
+    process.env.NODE_ENV = 'production';
+  }
+  const shellHtmlPath = path.resolve(__dirname, 'src/shell.html');
+
   return {
     base: './',
+    define: isBuild ? {'process.env.NODE_ENV': JSON.stringify('production')} : undefined,
     build: {
       assetsInlineLimit: 100000000,
       cssCodeSplit: false,
       rollupOptions: {
+        input: shellHtmlPath,
         output: {
           format: 'iife' as const,
           name: 'StreetRush3D',
@@ -23,6 +31,28 @@ export default defineConfig(({mode}) => {
     plugins: [
       react(),
       tailwindcss(),
+      // Dev server serves src/shell.html so root index.html stays untouched
+      {
+        name: 'dev-shell-html',
+        apply: 'serve',
+        configureServer(server) {
+          server.middlewares.use(async (req, res, next) => {
+            const url = (req.url ?? '/').split('?')[0];
+            if (url !== '/' && url !== '/index.html') {
+              return next();
+            }
+            try {
+              const rawHtml = fs.readFileSync(shellHtmlPath, 'utf8');
+              const transformed = await server.transformIndexHtml(req.url ?? '/', rawHtml);
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'text/html; charset=utf-8');
+              res.end(transformed);
+            } catch (err) {
+              next(err);
+            }
+          });
+        },
+      },
       // `npm run build:crazygames` -> adds the CrazyGames SDK script to <head> (required by CrazyGames).
       // The normal build (GitHub Pages etc.) does NOT include it.
       {
@@ -55,7 +85,7 @@ export default defineConfig(({mode}) => {
         },
       },
       // Packages dist/index.html as a single-file, non-module HTML5 build that works
-      // anywhere (file://, GitHub Pages, CrazyGames, itch.io).
+      // anywhere (file://, GitHub Pages, CrazyGames, itch.io) without touching root index.html.
       {
         name: 'standalone-html5-bundle',
         apply: 'build',
@@ -65,24 +95,31 @@ export default defineConfig(({mode}) => {
           }
           const distDir = path.resolve(__dirname, 'dist');
           const assetsDir = path.resolve(distDir, 'assets');
+          const builtShellPath = path.resolve(distDir, 'src/shell.html');
           const distHtmlPath = path.resolve(distDir, 'index.html');
-          if (!fs.existsSync(distHtmlPath) || !fs.existsSync(assetsDir)) {
+          const sourceHtmlPath = fs.existsSync(builtShellPath) ? builtShellPath : distHtmlPath;
+          if (!fs.existsSync(sourceHtmlPath)) {
             return;
           }
 
-          const assetFiles = fs.readdirSync(assetsDir);
-          const jsFile = assetFiles.find((f) => f.endsWith('.js'));
-          const cssFiles = assetFiles.filter((f) => f.endsWith('.css'));
+          let jsCode = '';
+          let cssCode = '';
+          if (fs.existsSync(assetsDir)) {
+            const assetFiles = fs.readdirSync(assetsDir);
+            const jsFile = assetFiles.find((f) => f.endsWith('.js'));
+            const cssFiles = assetFiles.filter((f) => f.endsWith('.css'));
 
-          const jsCode = jsFile ? fs.readFileSync(path.join(assetsDir, jsFile), 'utf8') : '';
-          const cssCode = cssFiles
-            .map((f) => fs.readFileSync(path.join(assetsDir, f), 'utf8'))
-            .join('\n');
+            jsCode = jsFile ? fs.readFileSync(path.join(assetsDir, jsFile), 'utf8') : '';
+            cssCode = cssFiles
+              .map((f) => fs.readFileSync(path.join(assetsDir, f), 'utf8'))
+              .join('\n');
+          }
 
-          let html = fs.readFileSync(distHtmlPath, 'utf8');
+          let html = fs.readFileSync(sourceHtmlPath, 'utf8');
           html = html.replace(/<script\b[^>]*data-standalone-fallback="true"[^>]*>[\s\S]*?<\/script>/gi, '');
+          html = html.replace(/<script\b[^>]*src="(?!https?:\/\/)[^"]*"[^>]*><\/script>/gi, '');
           html = html.replace(/<script\b[^>]*type="module"[^>]*>[\s\S]*?<\/script>/gi, '');
-          html = html.replace(/<link\b[^>]*rel="stylesheet"[^>]*>/gi, '');
+          html = html.replace(/<link\b[^>]*rel="(?:stylesheet|modulepreload)"[^>]*href="(?!https?:\/\/)[^"]*"[^>]*>/gi, '');
 
           if (cssCode) {
             const safeCss = cssCode.replace(/<\/style/gi, '<\\/style');
@@ -93,6 +130,19 @@ export default defineConfig(({mode}) => {
             html = html.replace('</body>', () => `  <script>\n${safeJs}\n  </script>\n  </body>`);
           }
           fs.writeFileSync(distHtmlPath, html, 'utf8');
+
+          // Clean up intermediate dist/src/shell.html and empty dist/src directory
+          if (fs.existsSync(builtShellPath)) {
+            fs.rmSync(builtShellPath, {force: true});
+          }
+          const distSrcDir = path.resolve(distDir, 'src');
+          if (fs.existsSync(distSrcDir) && fs.readdirSync(distSrcDir).length === 0) {
+            fs.rmdirSync(distSrcDir);
+          }
+          // Remove redundant external assets directory once everything is inlined into dist/index.html
+          if (fs.existsSync(assetsDir) && jsCode) {
+            fs.rmSync(assetsDir, {recursive: true, force: true});
+          }
         },
       },
     ],

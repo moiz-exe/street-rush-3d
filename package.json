@@ -5,11 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
-    "build": "vite build",
+    "build": "NODE_ENV=production vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
-    "build:crazygames": "vite build --mode crazygames && node scripts/zip-crazygames.mjs"
+    "build:crazygames": "NODE_ENV=production vite build --mode crazygames && node scripts/zip-crazygames.mjs"
   },
   "dependencies": {
     "@fontsource/chakra-petch": "^5.3.1",

@@ -18,7 +18,7 @@ import {
   stepVehicleKinematics,
   unlockEnvironment,
 } from './rules';
-import { createDefaultSave } from './storage';
+import { createDefaultSave, sanitizePlayerSave } from './storage';
 
 test('upgrades meaningfully increase vehicle top speed, acceleration, handling, brakes, and nitro', () => {
   const hatch = VEHICLE_MAP.hatchback;
@@ -205,5 +205,59 @@ test('near-miss streak multiplier scales score & nitro up to 4x cap', () => {
   assert.equal(s6.scoreBonus, 1000);
   assert.equal(tc2.scoreBonus, 900);
   assert.ok(s3.nitroGain > s1.nitroGain);
+});
+
+test('sanitizePlayerSave repairs corrupted IDs, negative/NaN numbers, and out-of-range upgrades/settings', () => {
+  const repaired = sanitizePlayerSave({
+    coins: -999,
+    xp: Number.NaN,
+    totalRaces: 3.9,
+    selectedVehicleId: 'flying_saucer',
+    selectedEnvironmentId: 'mars_canyon',
+    selectedMode: 'battle_royale',
+    selectedMissionId: 'm_fake',
+    ownedVehicles: ['invalid_car', 'sedan'],
+    unlockedEnvironments: ['fake_env', 'night_city'],
+    upgrades: {
+      hatchback: { engine: 99, acceleration: -5, handling: 2.7, brakes: 'bad', nitro: 4 },
+    },
+    customizations: {
+      hatchback: { windowTint: 5.0, rimStyle: 'square_wheels', spoiler: 'jetpack' },
+    },
+    settings: {
+      graphicsQuality: 'ultra_16k',
+      musicVolume: 9,
+      sfxVolume: -1,
+      controlSensitivity: 0.1,
+      cameraMode: 'drone',
+      steeringMode: 'mind',
+    },
+  });
+
+  assert.equal(repaired.coins, 0);
+  assert.equal(repaired.xp, 0);
+  assert.equal(repaired.totalRaces, 3);
+  assert.equal(repaired.selectedVehicleId, 'hatchback');
+  assert.equal(repaired.selectedEnvironmentId, 'city_highway');
+  assert.equal(repaired.selectedMode, 'endless');
+  assert.equal(repaired.selectedMissionId, MISSIONS[0].id);
+  assert.deepEqual(repaired.ownedVehicles, ['hatchback', 'sedan']);
+  assert.deepEqual(repaired.unlockedEnvironments, ['city_highway', 'desert_road', 'night_city']);
+  assert.deepEqual(repaired.upgrades.hatchback, {
+    engine: 5,
+    acceleration: 0,
+    handling: 2,
+    brakes: 0,
+    nitro: 4,
+  });
+  assert.equal(repaired.customizations.hatchback.windowTint, 0.92);
+  assert.equal(repaired.customizations.hatchback.rimStyle, 'five_spoke');
+  assert.equal(repaired.customizations.hatchback.spoiler, 'none');
+  assert.equal(repaired.settings.graphicsQuality, 'high');
+  assert.equal(repaired.settings.musicVolume, 1);
+  assert.equal(repaired.settings.sfxVolume, 0);
+  assert.equal(repaired.settings.controlSensitivity, 0.6);
+  assert.equal(repaired.settings.cameraMode, 'chase');
+  assert.equal(repaired.settings.steeringMode, 'buttons');
 });
 

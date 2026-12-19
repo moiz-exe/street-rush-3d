@@ -6,6 +6,8 @@ import type { EnvironmentSpec, GraphicsQuality } from './types';
 
 interface SceneryChunk {
   group: THREE.Group;
+  leftRail: THREE.Mesh;
+  rightRail: THREE.Mesh;
   baseOffsetZ: number; // position along track relative to player
 }
 
@@ -34,10 +36,6 @@ export class WorldManager {
     this.chunkCount = quality === 'low' ? 7 : quality === 'medium' ? 9 : 11;
     this.textures = buildEnvironmentTextures(env, maxAnisotropy);
     this.buildWorld();
-  }
-
-  public getContactShadowTexture(): THREE.Texture {
-    return this.textures.contactShadow;
   }
 
   public getSkyBackdrop(): THREE.Texture {
@@ -132,11 +130,11 @@ export class WorldManager {
     envShared.markerMat = markerMat;
 
     for (let i = 0; i < this.chunkCount; i++) {
-      const chunkGroup = this.createSceneryChunk(i, railGeo, railMat, envShared);
+      const { chunk, leftRail, rightRail } = this.createSceneryChunk(i, railGeo, railMat, envShared);
       const baseOffsetZ = 24 - i * this.chunkSpacing;
-      chunkGroup.position.z = baseOffsetZ;
-      this.root.add(chunkGroup);
-      this.chunks.push({ group: chunkGroup, baseOffsetZ });
+      chunk.position.z = baseOffsetZ;
+      this.root.add(chunk);
+      this.chunks.push({ group: chunk, leftRail, rightRail, baseOffsetZ });
     }
 
     // 5. Glowing Checkpoint Arch (visible in Time Trial mode)
@@ -305,7 +303,7 @@ export class WorldManager {
     railGeo: THREE.BufferGeometry,
     railMat: THREE.Material,
     assets: Record<string, THREE.BufferGeometry | THREE.Material | THREE.Material[]>,
-  ): THREE.Group {
+  ): { chunk: THREE.Group; leftRail: THREE.Mesh; rightRail: THREE.Mesh } {
     const chunk = new THREE.Group();
     const railX = ROAD_WIDTH * 0.5 + 0.55;
 
@@ -487,7 +485,7 @@ export class WorldManager {
       chunk.add(leftPalm);
     }
 
-    return chunk;
+    return { chunk, leftRail, rightRail };
   }
 
   /** Update world scrolling, road curvature bending, and showroom ring visibility. */
@@ -534,9 +532,10 @@ export class WorldManager {
       this.roadIsStraight = true;
     }
 
-    // Recycle scenery chunks endlessly ahead of player
+    // Recycle scenery chunks endlessly ahead of player & align guardrails tangentially to curve
     const totalSpan = this.chunkCount * this.chunkSpacing;
     const wrapOffset = distanceM % this.chunkSpacing;
+    const halfSpacing = this.chunkSpacing * 0.5;
     for (let i = 0; i < this.chunks.length; i++) {
       const c = this.chunks[i];
       let z = c.baseOffsetZ + wrapOffset;
@@ -545,6 +544,20 @@ export class WorldManager {
       c.group.position.z = z;
       const ahead = Math.max(0, -z);
       c.group.position.x = getRoadCurveX(distanceM + ahead, curveStrength) - baseCurveX;
+
+      if (curveStrength > 0) {
+        const aheadNear = Math.max(0, -(z + halfSpacing));
+        const aheadFar = Math.max(0, -(z - halfSpacing));
+        const dx =
+          getRoadCurveX(distanceM + aheadFar, curveStrength) -
+          getRoadCurveX(distanceM + aheadNear, curveStrength);
+        const yaw = -Math.atan2(dx, this.chunkSpacing);
+        c.leftRail.rotation.y = yaw;
+        c.rightRail.rotation.y = yaw;
+      } else {
+        c.leftRail.rotation.y = 0;
+        c.rightRail.rotation.y = 0;
+      }
     }
 
     // Position checkpoint arch if active (Time Trial)

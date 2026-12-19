@@ -7,7 +7,6 @@ export interface ProceduralTexturePack {
   groundMap: THREE.CanvasTexture;
   buildingMap: THREE.CanvasTexture;
   signMap: THREE.CanvasTexture;
-  contactShadow: THREE.CanvasTexture;
   skyBackdrop: THREE.CanvasTexture;
   dispose: () => void;
 }
@@ -279,7 +278,6 @@ export function buildEnvironmentTextures(
   const groundMap = createGroundTexture(env, maxAnisotropy);
   const buildingMap = createBuildingFacadeTexture(env.isNight, maxAnisotropy);
   const signMap = createHighwaySignTexture(env, maxAnisotropy);
-  const contactShadow = createContactShadowTexture();
   const skyBackdrop = createSkyGradientTexture(env);
 
   return {
@@ -288,7 +286,6 @@ export function buildEnvironmentTextures(
     groundMap,
     buildingMap,
     signMap,
-    contactShadow,
     skyBackdrop,
     dispose: () => {
       road.map.dispose();
@@ -296,7 +293,6 @@ export function buildEnvironmentTextures(
       groundMap.dispose();
       buildingMap.dispose();
       signMap.dispose();
-      contactShadow.dispose();
       skyBackdrop.dispose();
     },
   };

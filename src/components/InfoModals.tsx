@@ -80,7 +80,8 @@ export function HowToPlayModal({ onClose }: { onClose: () => void }) {
             <ul className="list-disc list-inside text-xs space-y-1.5 text-slate-300">
               <li>
                 <span className="text-white font-semibold">Near Misses:</span> Pass close to
-                traffic above 75 KM/H to earn instant bonus points, coins, and +14% Nitro recharge.
+                traffic above 75 KM/H to earn instant bonus points, coins, and +12% to +24% Nitro
+                recharge (scaling with up to a 4x streak multiplier).
               </li>
               <li>
                 <span className="text-white font-semibold">Upgrades Matter:</span> Upgrading Engine,

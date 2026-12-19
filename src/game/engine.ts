@@ -32,6 +32,7 @@ import type {
   VehicleId,
   VehicleStats,
 } from './types';
+import { createContactShadowTexture } from './textures';
 import { WorldManager } from './worldBuilder';
 
 export interface EngineCallbacks {
@@ -112,6 +113,7 @@ export class StreetRushEngine {
   private hemiLight!: THREE.HemisphereLight;
   private rimLight!: THREE.DirectionalLight;
   private envMapTex: THREE.Texture | null = null;
+  private contactShadowTex: THREE.CanvasTexture | null = null;
 
   private world: WorldManager | null = null;
   private playerCar: BuiltPlayerCar | null = null;
@@ -265,6 +267,9 @@ export class StreetRushEngine {
     this.scene.environment = this.envMapTex;
     pmrem.dispose();
 
+    // Persistent contact shadow shared across player car and pooled traffic vehicles
+    this.contactShadowTex = createContactShadowTexture();
+
     this.camera = new THREE.PerspectiveCamera(56, width / height, 0.2, 420);
     this.camera.position.set(4.5, 2.3, 6.2);
     this.camera.lookAt(0, 0.7, 0);
@@ -304,7 +309,7 @@ export class StreetRushEngine {
   }
 
   private initPools(): void {
-    const contactShadow = this.world!.getContactShadowTexture();
+    const contactShadow = this.contactShadowTex!;
 
     // Pre-allocate 18 pooled traffic vehicles across all 4 types (car, suv, truck, bus)
     const types: TrafficVehicleType[] = [
@@ -445,7 +450,7 @@ export class StreetRushEngine {
       this.playerCar.dispose();
     }
     const spec = VEHICLE_MAP[vehicleId];
-    const shadowTex = this.world!.getContactShadowTexture();
+    const shadowTex = this.contactShadowTex!;
     this.playerCar = buildPlayerCar(spec, customization, shadowTex);
     this.scene.add(this.playerCar.group);
   }
@@ -470,10 +475,10 @@ export class StreetRushEngine {
 
   public setShowroomView(view: 'menu' | 'garage'): void {
     this.showroomView = view;
-    this.updateCameraViewOffset();
     if (this.phase !== 'showroom') {
       this.returnToShowroom();
     }
+    this.updateCameraViewOffset();
   }
 
   private updateCameraViewOffset(): void {
@@ -1299,8 +1304,10 @@ export class StreetRushEngine {
     this.camera.position.x += (desiredX - this.camera.position.x) * alpha + shakeX;
     this.camera.position.y += (desiredY - this.camera.position.y) * alpha + shakeY;
     this.camera.position.z += (desiredZ - this.camera.position.z) * alpha;
-    this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-7 * dt));
-    this.camera.updateProjectionMatrix();
+    if (Math.abs(targetFov - this.camera.fov) > 0.01) {
+      this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-7 * dt));
+      this.camera.updateProjectionMatrix();
+    }
 
     const env = ENVIRONMENT_MAP[this.currentEnvId];
     const curveAhead =
@@ -1383,6 +1390,9 @@ export class StreetRushEngine {
     this.sound.stopEngine();
     this.sound.stopMusic();
     this.clearControls();
+    if (this.playerCar) {
+      this.playerCar.group.visible = true;
+    }
 
     const missionCompleted = Boolean(this.activeMission && victory);
     const alreadyDone =
@@ -1477,6 +1487,7 @@ export class StreetRushEngine {
     geos.forEach((g) => g.dispose());
     mats.forEach((m) => m.dispose());
 
+    this.contactShadowTex?.dispose();
     this.envMapTex?.dispose();
     this.renderer?.dispose();
   }

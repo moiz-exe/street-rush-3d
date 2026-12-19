@@ -36,7 +36,8 @@ export function SettingsModal({
     if (mode === 'tilt') {
       const hasGyro = typeof window !== 'undefined' && 'DeviceOrientationEvent' in window;
       if (!hasGyro) {
-        setTiltStatus('Tilt sensor unavailable on this device — touch & keyboard remain active.');
+        setTiltStatus('Tilt sensor unavailable on this device — keeping touch button steering.');
+        return;
       } else {
         const DevOrient = window.DeviceOrientationEvent as unknown as {
           requestPermission?: () => Promise<string>;

@@ -48,8 +48,12 @@ export function DailyRewardsModal({ save, onClaim, onClose }: DailyRewardsModalP
         <div className="p-5">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             {DAILY_REWARDS.map((r, idx) => {
-              const isPast = idx < activeIndex;
-              const isCurrent = idx === activeIndex;
+              const lastClaimedIdx =
+                save.dailyRewardStreak > 0
+                  ? (save.dailyRewardStreak - 1) % DAILY_REWARDS.length
+                  : -1;
+              const isPast = canClaim ? idx < activeIndex : idx <= lastClaimedIdx;
+              const isCurrent = canClaim && idx === activeIndex;
               return (
                 <div
                   key={r.day}
